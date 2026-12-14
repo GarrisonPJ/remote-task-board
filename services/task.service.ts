@@ -157,62 +157,64 @@ type TaskWithProject = Prisma.TaskGetPayload<{
   };
 }>;
 
+/** Context for mutations on an existing task. */
 type TaskContext = {
-  /** null when the mutation is scoped to a project (e.g. createTask). */
   task: TaskWithProject;
   role: WorkspaceRole;
 };
 
-type MutationDescriptor<TInput, TResult> = {
+/** Context for mutations scoped to a project (no task exists yet, e.g. createTask). */
+type ProjectContext = {
+  role: WorkspaceRole;
+};
+
+type MutationDescriptor<TInput, TResult, TContext> = {
   input: TInput;
   actorId: string;
-  taskId?: string;
-  projectId?: string;
-  authorize: (ctx: TaskContext) => void;
-  execute: (ctx: TaskContext) => Promise<TResult>;
+  authorize: (ctx: TContext) => void;
+  execute: (ctx: TContext) => Promise<TResult>;
 };
 
 /**
- * Shared pipeline for all task mutations.
- * 1. Resolves the TaskContext (task + role) from taskId or projectId.
- * 2. Runs the authorization check.
- * 3. Runs the actual mutation.
+ * Pipeline for mutations on an existing task:
+ * resolve context (task + role) -> authorize -> execute.
  */
 async function executeTaskMutation<TInput, TResult>(
-  desc: MutationDescriptor<TInput, TResult>
+  desc: MutationDescriptor<TInput, TResult, TaskContext> & { taskId: string }
 ): Promise<TResult> {
-  let ctx: TaskContext;
+  const ctx = await getTaskWithPermission(desc.taskId, desc.actorId);
+  desc.authorize(ctx);
+  return desc.execute(ctx);
+}
 
-  if (desc.taskId) {
-    ctx = await getTaskWithPermission(desc.taskId, desc.actorId);
-  } else if (desc.projectId) {
-    const project = await prisma.project.findUnique({
-      where: { id: desc.projectId },
-      include: {
-        workspace: {
-          include: {
-            members: {
-              where: { userId: desc.actorId },
-              select: { role: true },
-            },
+/**
+ * Pipeline for mutations scoped to a project (no task yet):
+ * resolve context (role) -> authorize -> execute.
+ */
+async function executeProjectMutation<TInput, TResult>(
+  desc: MutationDescriptor<TInput, TResult, ProjectContext> & {
+    projectId: string;
+  }
+): Promise<TResult> {
+  const project = await prisma.project.findUnique({
+    where: { id: desc.projectId },
+    include: {
+      workspace: {
+        include: {
+          members: {
+            where: { userId: desc.actorId },
+            select: { role: true },
           },
         },
       },
-    });
+    },
+  });
 
-    if (!project) throw new NotFoundError("Project");
-    const member = project.workspace.members[0];
-    if (!member) throw new NotFoundError("Project");
+  if (!project) throw new NotFoundError("Project");
+  const member = project.workspace.members[0];
+  if (!member) throw new NotFoundError("Project");
 
-    ctx = { task: null as unknown as TaskWithProject, role: member.role as WorkspaceRole };
-  } else {
-    throw new AppError(
-      "INVALID_PIPELINE",
-      "Either taskId or projectId is required for a mutation.",
-      500
-    );
-  }
-
+  const ctx: ProjectContext = { role: member.role as WorkspaceRole };
   desc.authorize(ctx);
   return desc.execute(ctx);
 }
@@ -226,7 +228,7 @@ export async function createTask(
   input: CreateTaskInput,
   actorId: string
 ): Promise<TaskDTO> {
-  return executeTaskMutation({
+  return executeProjectMutation({
     input,
     actorId,
     projectId: input.projectId,

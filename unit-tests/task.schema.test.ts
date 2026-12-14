@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createTaskSchema, updateTaskSchema } from "@/schemas/task.schema";
+import { updateMemberRoleSchema } from "@/schemas/workspace.schema";
 
 describe("task dueDate schema", () => {
   it("accepts date-only values from date inputs", () => {
@@ -36,5 +37,16 @@ describe("task dueDate schema", () => {
         dueDate: "2026-02-31",
       })
     ).toThrow();
+  });
+});
+
+describe("updateMemberRoleSchema", () => {
+  it("accepts valid roles", () => {
+    expect(updateMemberRoleSchema.parse({ role: "VIEWER" })).toEqual({ role: "VIEWER" });
+  });
+
+  it("rejects missing or invalid role", () => {
+    expect(updateMemberRoleSchema.safeParse({}).success).toBe(false);
+    expect(updateMemberRoleSchema.safeParse({ role: "ADMIN" }).success).toBe(false);
   });
 });

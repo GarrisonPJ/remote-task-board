@@ -13,6 +13,10 @@ export const addWorkspaceMemberSchema = z.object({
   role: z.enum(["MEMBER", "VIEWER"]).default("MEMBER"),
 });
 
+export const updateMemberRoleSchema = z.object({
+  role: z.enum(["OWNER", "MEMBER", "VIEWER"]),
+});
+
 export type CreateWorkspaceInput = z.infer<typeof createWorkspaceSchema>;
 export type UpdateWorkspaceInput = z.infer<typeof updateWorkspaceSchema>;
 export type AddWorkspaceMemberInput = z.infer<typeof addWorkspaceMemberSchema>;
