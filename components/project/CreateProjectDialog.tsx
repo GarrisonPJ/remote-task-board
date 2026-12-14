@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { createProjectAction } from "@/actions/project.actions";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,7 +18,6 @@ type Props = {
 };
 
 export function CreateProjectDialog({ workspaceId }: Props) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -28,29 +27,20 @@ export function CreateProjectDialog({ workspaceId }: Props) {
     e.preventDefault();
     setIsSubmitting(true);
 
-    try {
-      const res = await fetch("/api/projects", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workspaceId, name, description: description || undefined }),
-      });
-
-      const json = await res.json();
-      if (!json.success) {
-        toast.error(json.error?.message ?? "Failed to create project");
-        return;
-      }
-
-      toast.success("Project created!");
-      setOpen(false);
-      setName("");
-      setDescription("");
-      router.refresh();
-    } catch {
-      toast.error("Network error. Please try again.");
-    } finally {
-      setIsSubmitting(false);
+    const result = await createProjectAction({
+      workspaceId,
+      name,
+      description: description || undefined,
+    });
+    setIsSubmitting(false);
+    if (!result.ok) {
+      toast.error(result.error.message);
+      return;
     }
+    toast.success("Project created!");
+    setOpen(false);
+    setName("");
+    setDescription("");
   }
 
   return (

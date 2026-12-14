@@ -1,7 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
+import {
+  addMemberAction,
+  removeMemberAction,
+  updateMemberRoleAction,
+} from "@/actions/workspace.actions";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -18,109 +23,51 @@ import type { WorkspaceMemberDTO, WorkspaceRole } from "@/types/domain";
 type Props = {
   workspaceId: string;
   currentUserRole: WorkspaceRole;
+  members: WorkspaceMemberDTO[];
 };
 
-export function MemberList({ workspaceId, currentUserRole }: Props) {
-  const [members, setMembers] = useState<WorkspaceMemberDTO[]>([]);
-  const [loading, setLoading] = useState(true);
+export function MemberList({ workspaceId, currentUserRole, members }: Props) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<WorkspaceRole>("MEMBER");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  async function loadMembers() {
-    try {
-      const res = await fetch(`/api/workspaces/${workspaceId}/members`);
-      const json = await res.json();
-      if (!json.success) {
-        toast.error(json.error?.message ?? "Failed to load members");
-        return;
-      }
-      setMembers(json.data);
-    } catch {
-      toast.error("Network error. Please try again.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    loadMembers();
-  }, [workspaceId]);
-
   async function handleAddMember(e: { preventDefault: () => void }) {
     e.preventDefault();
     setIsSubmitting(true);
-
-    try {
-      const res = await fetch(`/api/workspaces/${workspaceId}/members`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, role }),
-      });
-
-      const json = await res.json();
-      if (!json.success) {
-        toast.error(json.error?.message ?? "Failed to add member");
-        return;
-      }
-
-      toast.success("Member added!");
-      setEmail("");
-      setRole("MEMBER");
-      await loadMembers();
-    } catch {
-      toast.error("Network error. Please try again.");
-    } finally {
-      setIsSubmitting(false);
+    const result = await addMemberAction(workspaceId, {
+      email,
+      role: role === "VIEWER" ? "VIEWER" : "MEMBER",
+    });
+    setIsSubmitting(false);
+    if (!result.ok) {
+      toast.error(result.error.message);
+      return;
     }
+    toast.success("Member added!");
+    setEmail("");
+    setRole("MEMBER");
   }
 
   async function handleRemoveMember(memberId: string) {
     if (!window.confirm("Are you sure you want to remove this member?")) return;
-
-    try {
-      const res = await fetch(
-        `/api/workspaces/${workspaceId}/members/${memberId}`,
-        { method: "DELETE" }
-      );
-
-      const json = await res.json();
-      if (!json.success) {
-        toast.error(json.error?.message ?? "Failed to remove member");
-        return;
-      }
-
-      toast.success("Member removed");
-      await loadMembers();
-    } catch {
-      toast.error("Network error. Please try again.");
+    const result = await removeMemberAction(workspaceId, memberId);
+    if (!result.ok) {
+      toast.error(result.error.message);
+      return;
     }
+    toast.success("Member removed");
   }
 
   async function handleUpdateRole(memberId: string, newRole: WorkspaceRole) {
-    try {
-      const res = await fetch(`/api/workspaces/${workspaceId}/members/${memberId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role: newRole }),
-      });
-      const json = await res.json();
-      if (!json.success) {
-        toast.error(json.error?.message ?? "Failed to update role");
-        return;
-      }
-      toast.success("Role updated");
-      await loadMembers();
-    } catch {
-      toast.error("Network error. Please try again.");
+    const result = await updateMemberRoleAction(workspaceId, memberId, { role: newRole });
+    if (!result.ok) {
+      toast.error(result.error.message);
+      return;
     }
+    toast.success("Role updated");
   }
 
   const isOwner = currentUserRole === "OWNER";
-
-  if (loading) {
-    return <p className="text-sm text-muted-foreground">Loading members...</p>;
-  }
 
   return (
     <div className="space-y-4">

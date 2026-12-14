@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { deleteWorkspaceAction } from "@/actions/workspace.actions";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -26,27 +27,16 @@ export function WorkspaceDeleteButton({ workspaceId }: WorkspaceDeleteButtonProp
   async function handleDelete() {
     setIsDeleting(true);
 
-    try {
-      const res = await fetch(`/api/workspaces/${workspaceId}`, {
-        method: "DELETE",
-      });
-
-      const json = await res.json();
-
-      if (!json.success) {
-        toast.error(json.error?.message ?? "Failed to delete workspace");
-        return;
-      }
-
-      toast.success("Workspace deleted!");
-      setIsOpen(false);
-      router.push("/dashboard");
-      router.refresh();
-    } catch {
-      toast.error("Network error. Please try again.");
-    } finally {
+    const result = await deleteWorkspaceAction(workspaceId);
+    if (!result.ok) {
       setIsDeleting(false);
+      toast.error(result.error.message);
+      return;
     }
+    toast.success("Workspace deleted!");
+    setIsOpen(false);
+    setIsDeleting(false);
+    router.push("/dashboard");
   }
 
   return (

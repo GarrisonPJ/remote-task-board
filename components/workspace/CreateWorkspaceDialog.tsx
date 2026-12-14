@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
+import { createWorkspaceAction } from "@/actions/workspace.actions";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -16,7 +16,6 @@ import {
 } from "@/components/ui/dialog";
 
 export function CreateWorkspaceDialog({ variant = "sidebar" }: { variant?: "sidebar" | "inline" }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -25,28 +24,15 @@ export function CreateWorkspaceDialog({ variant = "sidebar" }: { variant?: "side
     e.preventDefault();
     setIsSubmitting(true);
 
-    try {
-      const res = await fetch("/api/workspaces", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name }),
-      });
-
-      const json = await res.json();
-      if (!json.success) {
-        toast.error(json.error?.message ?? "Failed to create workspace");
-        return;
-      }
-
-      toast.success("Workspace created!");
-      setOpen(false);
-      setName("");
-      router.refresh();
-    } catch {
-      toast.error("Network error. Please try again.");
-    } finally {
-      setIsSubmitting(false);
+    const result = await createWorkspaceAction({ name });
+    setIsSubmitting(false);
+    if (!result.ok) {
+      toast.error(result.error.message);
+      return;
     }
+    toast.success("Workspace created!");
+    setOpen(false);
+    setName("");
   }
 
   return (

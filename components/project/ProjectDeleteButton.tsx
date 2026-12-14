@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { deleteProjectAction } from "@/actions/project.actions";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,27 +28,16 @@ export function ProjectDeleteButton({ projectId, workspaceId }: ProjectDeleteBut
   async function handleDelete() {
     setIsDeleting(true);
 
-    try {
-      const res = await fetch(`/api/projects/${projectId}`, {
-        method: "DELETE",
-      });
-
-      const json = await res.json();
-
-      if (!json.success) {
-        toast.error(json.error?.message ?? "Failed to delete project");
-        return;
-      }
-
-      toast.success("Project deleted!");
-      setIsOpen(false);
-      router.push(`/workspaces/${workspaceId}`);
-      router.refresh();
-    } catch {
-      toast.error("Network error. Please try again.");
-    } finally {
+    const result = await deleteProjectAction(projectId);
+    if (!result.ok) {
       setIsDeleting(false);
+      toast.error(result.error.message);
+      return;
     }
+    toast.success("Project deleted!");
+    setIsOpen(false);
+    setIsDeleting(false);
+    router.push(`/workspaces/${workspaceId}`);
   }
 
   return (

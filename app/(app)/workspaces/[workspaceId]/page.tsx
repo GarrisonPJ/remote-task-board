@@ -1,6 +1,6 @@
 import { getUserFromSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { getWorkspaceById } from "@/services/workspace.service";
+import { getWorkspaceById, listMembers } from "@/services/workspace.service";
 import { listProjects } from "@/services/project.service";
 import { listTasks } from "@/services/task.service";
 import { ProjectCard } from "@/components/project/ProjectCard";
@@ -19,12 +19,12 @@ export default async function WorkspaceDetailPage({
   if (!user) redirect("/login");
 
   const { workspaceId } = await params;
-  const workspace = await getWorkspaceById(workspaceId, user.id);
-  const projects = await listProjects(workspaceId, user.id);
-  const recentTasks = await listTasks(
-    { workspaceId, page: 1, pageSize: 10 },
-    user.id
-  );
+  const [workspace, projects, recentTasks, members] = await Promise.all([
+    getWorkspaceById(workspaceId, user.id),
+    listProjects(workspaceId, user.id),
+    listTasks({ workspaceId, page: 1, pageSize: 10 }, user.id),
+    listMembers(workspaceId, user.id),
+  ]);
 
   return (
     <div className="space-y-8">
@@ -46,7 +46,11 @@ export default async function WorkspaceDetailPage({
       </div>
 
       <section>
-        <MemberList workspaceId={workspaceId} currentUserRole={workspace.role} />
+        <MemberList
+          workspaceId={workspaceId}
+          currentUserRole={workspace.role}
+          members={members}
+        />
       </section>
 
       <section>

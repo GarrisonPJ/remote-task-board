@@ -1,0 +1,88 @@
+"use server";
+
+import type { z } from "zod";
+import { requireUser } from "@/lib/auth";
+import { runAction, type ActionResult } from "@/lib/action-result";
+import { revalidateApp } from "@/lib/revalidate-app";
+import { idSchema } from "@/schemas/common.schema";
+import {
+  createWorkspaceSchema,
+  addWorkspaceMemberSchema,
+  updateMemberRoleSchema,
+} from "@/schemas/workspace.schema";
+import {
+  createWorkspace,
+  deleteWorkspace,
+  addMember,
+  removeMember,
+  updateMemberRole,
+} from "@/services/workspace.service";
+import type { WorkspaceDTO } from "@/types/domain";
+
+export async function createWorkspaceAction(
+  input: z.input<typeof createWorkspaceSchema>
+): Promise<ActionResult<WorkspaceDTO>> {
+  return runAction(async () => {
+    const user = await requireUser();
+    const parsed = createWorkspaceSchema.parse(input);
+    const workspace = await createWorkspace(parsed, user.id);
+    revalidateApp();
+    return workspace;
+  });
+}
+
+export async function deleteWorkspaceAction(
+  workspaceId: string
+): Promise<ActionResult<null>> {
+  return runAction(async () => {
+    const user = await requireUser();
+    const id = idSchema.parse(workspaceId);
+    await deleteWorkspace(id, user.id);
+    revalidateApp();
+    return null;
+  });
+}
+
+export async function addMemberAction(
+  workspaceId: string,
+  input: z.input<typeof addWorkspaceMemberSchema>
+): Promise<ActionResult<null>> {
+  return runAction(async () => {
+    const user = await requireUser();
+    const id = idSchema.parse(workspaceId);
+    const parsed = addWorkspaceMemberSchema.parse(input);
+    await addMember(id, parsed, user.id);
+    revalidateApp();
+    return null;
+  });
+}
+
+export async function removeMemberAction(
+  workspaceId: string,
+  memberId: string
+): Promise<ActionResult<null>> {
+  return runAction(async () => {
+    const user = await requireUser();
+    const wsId = idSchema.parse(workspaceId);
+    const mId = idSchema.parse(memberId);
+    await removeMember(wsId, mId, user.id);
+    revalidateApp();
+    return null;
+  });
+}
+
+export async function updateMemberRoleAction(
+  workspaceId: string,
+  memberId: string,
+  input: z.input<typeof updateMemberRoleSchema>
+): Promise<ActionResult<null>> {
+  return runAction(async () => {
+    const user = await requireUser();
+    const wsId = idSchema.parse(workspaceId);
+    const mId = idSchema.parse(memberId);
+    const parsed = updateMemberRoleSchema.parse(input);
+    await updateMemberRole(wsId, mId, parsed.role, user.id);
+    revalidateApp();
+    return null;
+  });
+}
