@@ -56,3 +56,4 @@ yarn-error.log*
 .playwright-libs/
 personal/
 .superpowers/
+evals/results/
