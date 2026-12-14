@@ -23,6 +23,7 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     env: {
       DATABASE_URL: process.env.DATABASE_URL ?? "",
+      AI_PROVIDER: "mock",
     },
   },
 });

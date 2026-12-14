@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Sparkles, ArrowRight, Check, Undo2 } from "lucide-react";
-import { createTaskAction } from "@/actions/task.actions";
+import { useObject } from "@ai-sdk/react";
+import { Sparkles, ArrowRight, Check, Undo2, Square } from "lucide-react";
+import { createTasksAction } from "@/actions/task.actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -20,82 +21,225 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import type { TaskPriority } from "@/types/domain";
+import { PRIORITY_LABELS } from "@/lib/constants";
+import {
+  draftTasksOutputSchema,
+  toTaskDraft,
+  type DraftItem,
+} from "@/schemas/ai.schema";
 
 type Props = {
   projectId: string;
 };
 
-type ParsedResult = {
+const MAX_TEXT = 2000;
+const itemSchema = draftTasksOutputSchema.shape.tasks.element;
+
+type EditableDraft = {
   title: string;
-  description?: string | null;
-  priority: TaskPriority;
-  dueDate?: string | null;
+  description: string;
+  priority: DraftItem["priority"];
+  dueDate: string;
+  include: boolean;
 };
 
-function toDateInputValue(value: string | null | undefined): string | null {
-  return value ? value.slice(0, 10) : null;
+type PartialItem = Partial<{
+  title: string;
+  description: string | null;
+  priority: string;
+  dueDate: string | null;
+}> | undefined;
+
+/** Error thrown by the custom fetch for non-2xx responses from the draft route. */
+class AiRequestError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly retryAfterSeconds: number | null
+  ) {
+    super(message);
+  }
 }
 
-import { PRIORITY_LABELS } from "@/lib/constants";
+async function aiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const res = await fetch(input, init);
+  if (res.ok) return res;
+  let code = "UNKNOWN";
+  let message = "";
+  try {
+    const json = await res.json();
+    code = json?.error?.code ?? code;
+    message = json?.error?.message ?? "";
+  } catch {
+    // non-JSON body
+  }
+  const retry = Number(res.headers.get("Retry-After"));
+  throw new AiRequestError(code, message, Number.isFinite(retry) && retry > 0 ? retry : null);
+}
+
+function formatWait(seconds: number | null): string {
+  if (!seconds) return "a little while";
+  if (seconds < 90) return `${seconds} sec`;
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes < 90) return `${minutes} min`;
+  return `${Math.ceil(minutes / 60)} h`;
+}
+
+const BAD_OUTPUT = "The AI returned an unusable draft — try rephrasing";
+
+function friendlyError(error: Error): string {
+  if (error instanceof AiRequestError) {
+    switch (error.code) {
+      case "RATE_LIMITED":
+        return `AI limit reached — try again in ${formatWait(error.retryAfterSeconds)}`;
+      case "AI_NOT_CONFIGURED":
+        return "AI drafting is not configured on this server.";
+      case "AI_TIMEOUT":
+        return "The AI took too long to respond — try again.";
+      case "AI_UNAVAILABLE":
+        return "The AI service is unavailable right now — try again shortly.";
+      case "AI_BAD_OUTPUT":
+        return BAD_OUTPUT;
+      default:
+        return error.message || "AI drafting failed.";
+    }
+  }
+  return "AI drafting failed. Check your connection and try again.";
+}
+
+function toEditable(item: DraftItem): EditableDraft {
+  return {
+    title: item.title,
+    description: item.description ?? "",
+    priority: item.priority,
+    dueDate: item.dueDate ?? "",
+    include: true,
+  };
+}
+
+/** Keeps only fully valid items (a cut-off last item is dropped). */
+function validItems(items: PartialItem[] | undefined): DraftItem[] {
+  const out: DraftItem[] = [];
+  for (const raw of items ?? []) {
+    const parsed = itemSchema.safeParse(raw);
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out;
+}
 
 export function AiTaskDialog({ projectId }: Props) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
-  const [parsing, setParsing] = useState(false);
+  const [step, setStep] = useState<"text" | "drafts">("text");
+  const [streaming, setStreaming] = useState(false);
+  const [drafts, setDrafts] = useState<EditableDraft[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [result, setResult] = useState<ParsedResult | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const latestTasks = useRef<PartialItem[] | undefined>(undefined);
 
-  async function handleParse() {
-    if (!text.trim()) return;
-    setParsing(true);
-    setErrors({});
-    try {
-      const res = await fetch("/api/ai/parse-task", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: text.trim(), projectId }),
-      });
-      const json = await res.json();
-      if (!json.success) {
-        toast.error(json.error?.message ?? "Failed to parse");
+  const { object, submit, stop, clear } = useObject({
+    api: "/api/ai/draft-tasks",
+    schema: draftTasksOutputSchema,
+    fetch: aiFetch as typeof fetch,
+    onError: (err) => fail(friendlyError(err)),
+    onFinish: ({ object: final }) => {
+      setStreaming(false);
+      if (final) {
+        setDrafts(final.tasks.map(toEditable));
         return;
       }
-      setResult({
-        ...json.data,
-        dueDate: toDateInputValue(json.data.dueDate),
-      });
-    } catch {
-      toast.error("AI parsing failed. Use manual form instead.");
-    } finally {
-      setParsing(false);
-    }
+      const salvaged = validItems(latestTasks.current);
+      if (salvaged.length > 0) {
+        setDrafts(salvaged.map(toEditable));
+        setError(BAD_OUTPUT);
+      } else {
+        fail(BAD_OUTPUT);
+      }
+    },
+  });
+
+  useEffect(() => {
+    latestTasks.current = object?.tasks as PartialItem[] | undefined;
+  }, [object]);
+
+  function fail(message: string) {
+    setStreaming(false);
+    setStep("text");
+    setError(message);
+    toast.error(message);
   }
 
+  function reset() {
+    stop();
+    clear();
+    setText("");
+    setStep("text");
+    setStreaming(false);
+    setDrafts([]);
+    setError(null);
+    setCreating(false);
+  }
+
+  function handleDraft() {
+    if (!text.trim() || streaming) return;
+    setError(null);
+    setDrafts([]);
+    setStep("drafts");
+    setStreaming(true);
+    submit({
+      projectId,
+      text: text.trim(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+  }
+
+  function handleStop() {
+    stop();
+    setStreaming(false);
+    const salvaged = validItems(latestTasks.current);
+    if (salvaged.length > 0) setDrafts(salvaged.map(toEditable));
+    else setStep("text");
+  }
+
+  function handleBack() {
+    stop();
+    clear();
+    setStreaming(false);
+    setDrafts([]);
+    setStep("text");
+  }
+
+  function update(index: number, patch: Partial<EditableDraft>) {
+    setDrafts((prev) => prev.map((d, i) => (i === index ? { ...d, ...patch } : d)));
+  }
+
+  const selected = drafts.filter((d) => d.include);
+  const canCreate =
+    !streaming && !creating && selected.length > 0 && selected.every((d) => d.title.trim());
+
   async function handleCreate() {
-    if (!result) return;
-    if (!result.title.trim()) {
-      setErrors({ title: "Title is required" });
-      return;
-    }
+    if (!canCreate) return;
     setCreating(true);
     try {
-      const created = await createTaskAction({
-        projectId,
-        title: result.title,
-        description: result.description || undefined,
-        priority: result.priority,
-        dueDate: result.dueDate || undefined,
-      });
-      if (!created.ok) {
-        toast.error(created.error.message);
+      const tasks = [];
+      for (const d of selected) {
+        tasks.push(
+          toTaskDraft({
+            title: d.title.trim(),
+            description: d.description.trim() || null,
+            priority: d.priority,
+            dueDate: d.dueDate || null,
+          })
+        );
+      }
+      const result = await createTasksAction({ projectId, tasks });
+      if (!result.ok) {
+        toast.error(result.error.message);
         return;
       }
-      toast.success("Task created!");
+      toast.success(`Created ${tasks.length} task${tasks.length === 1 ? "" : "s"}`);
       setOpen(false);
-      setText("");
-      setResult(null);
+      reset();
     } catch {
       toast.error("Network error.");
     } finally {
@@ -103,18 +247,16 @@ export function AiTaskDialog({ projectId }: Props) {
     }
   }
 
-  function updateField<K extends keyof ParsedResult>(field: K, value: ParsedResult[K]) {
-    if (!result) return;
-    setResult({ ...result, [field]: value });
-    if (errors[field]) {
-      const next = { ...errors };
-      delete next[field];
-      setErrors(next);
-    }
-  }
+  const partialTasks = (object?.tasks ?? []) as PartialItem[];
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setText(""); setResult(null); } }}>
+    <Dialog
+      open={open}
+      onOpenChange={(v) => {
+        setOpen(v);
+        if (!v) reset();
+      }}
+    >
       <DialogTrigger
         render={
           <Button variant="outline" className="gap-2 border-dashed border-primary/30 bg-primary/5 hover:bg-primary/10 hover:border-primary/50 transition-all">
@@ -124,128 +266,171 @@ export function AiTaskDialog({ projectId }: Props) {
         }
       />
 
-      <DialogContent>
+      <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-primary" />
-            AI Task Creator
+            AI Task Drafts
           </DialogTitle>
         </DialogHeader>
 
-        {!result ? (
+        {step === "text" ? (
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Describe the task in natural language. The AI will parse the details automatically.
+              Describe one or more tasks in natural language. The AI drafts them for you to review before anything is created.
               <span className="block mt-2 text-xs text-muted-foreground/60">
-                Example: <em>&quot;fix login timeout bug, high priority, due next Friday&quot;</em>
+                Example: <em>&quot;fix login timeout bug, high priority, due next Friday; write release notes&quot;</em>
               </span>
             </p>
 
+            {error && (
+              <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                {error}
+              </p>
+            )}
+
             <div className="relative">
               <textarea
-                className="w-full min-h-[100px] rounded-lg border border-input bg-background px-4 py-3 text-sm placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary/60 transition-all resize-none"
-                placeholder="Describe your task..."
+                aria-label="Describe your tasks"
+                className="w-full min-h-[120px] rounded-lg border border-input bg-background px-4 py-3 text-sm placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary/60 transition-all resize-none"
+                placeholder="Describe your tasks..."
+                maxLength={MAX_TEXT}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) handleParse();
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    handleDraft();
+                  }
                 }}
                 autoFocus
               />
-              <div className="absolute bottom-2 right-2">
-                <kbd className="inline-flex items-center gap-0.5 rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+              <div className="absolute bottom-2 right-2 flex items-center gap-2 text-[10px] text-muted-foreground">
+                <span>{text.length}/{MAX_TEXT}</span>
+                <kbd className="inline-flex items-center gap-0.5 rounded border border-border bg-secondary px-1.5 py-0.5 font-mono">
                   ⌘↵
                 </kbd>
               </div>
             </div>
 
-            <Button
-              onClick={handleParse}
-              disabled={parsing || !text.trim()}
-              className="w-full gap-2"
-            >
-              {parsing ? (
-                <>
-                  <Sparkles className="h-4 w-4 animate-pulse" />
-                  Parsing with AI...
-                </>
-              ) : (
-                <>
-                  <ArrowRight className="h-4 w-4" />
-                  Parse with AI
-                </>
-              )}
+            <Button onClick={handleDraft} disabled={!text.trim()} className="w-full gap-2">
+              <ArrowRight className="h-4 w-4" />
+              Draft tasks
             </Button>
           </div>
         ) : (
-          <div className="space-y-4 animate-slide-up">
-            <div className="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2">
-              <Check className="h-4 w-4 text-primary" />
-              <p className="text-xs text-muted-foreground">
-                AI parsed result — review and edit below before creating
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2">
+              <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                {streaming ? (
+                  <>
+                    <Sparkles className="h-4 w-4 animate-pulse text-primary" />
+                    Drafting tasks...
+                  </>
+                ) : (
+                  <>
+                    <Check className="h-4 w-4 text-primary" />
+                    Review and edit the drafts before creating
+                  </>
+                )}
               </p>
+              {streaming && (
+                <Button size="sm" variant="outline" onClick={handleStop} className="gap-1">
+                  <Square className="h-3 w-3" />
+                  Stop
+                </Button>
+              )}
             </div>
 
-            <div className="space-y-3">
-              <div>
-                <label className="text-sm font-medium">Title *</label>
-                <Input
-                  value={result.title}
-                  onChange={(e) => updateField("title", e.target.value)}
-                  className="mt-1"
-                />
-                {errors.title && (
-                  <p className="text-xs text-destructive mt-1">{errors.title}</p>
-                )}
-              </div>
+            {error && !streaming && (
+              <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                {error}
+              </p>
+            )}
 
-              <div>
-                <label className="text-sm font-medium">Description</label>
-                <Input
-                  value={result.description ?? ""}
-                  onChange={(e) => updateField("description", e.target.value)}
-                  placeholder="No description parsed"
-                  className="mt-1"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-sm font-medium">Priority</label>
-                  <Select items={PRIORITY_LABELS} value={result.priority} onValueChange={(v) => updateField("priority", (v ?? "MEDIUM") as TaskPriority)}>
-                    <SelectTrigger className="mt-1 min-w-[130px]"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="LOW">Low</SelectItem>
-                      <SelectItem value="MEDIUM">Medium</SelectItem>
-                      <SelectItem value="HIGH">High</SelectItem>
-                      <SelectItem value="URGENT">Urgent</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <label className="text-sm font-medium">Due Date</label>
-                  <Input
-                    type="date"
-                    value={result.dueDate ?? ""}
-                    onChange={(e) => updateField("dueDate", e.target.value)}
-                    className="mt-1 accent-primary [color-scheme:light]"
-                  />
-                </div>
-              </div>
+            <div aria-live="polite" aria-busy={streaming} className="space-y-3">
+              {streaming
+                ? partialTasks.map((t, i) => (
+                    <div key={i} data-testid="ai-draft-streaming" className="rounded-lg border border-border p-3 text-sm animate-slide-up">
+                      <p className="font-medium">{t?.title ?? "…"}</p>
+                      {t?.description && (
+                        <p className="mt-1 text-xs text-muted-foreground">{t.description}</p>
+                      )}
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {t?.priority ? (PRIORITY_LABELS[t.priority] ?? t.priority) : "…"}
+                        {t?.dueDate ? ` · due ${t.dueDate}` : ""}
+                      </p>
+                    </div>
+                  ))
+                : drafts.map((d, i) => (
+                    <div
+                      key={i}
+                      data-testid="ai-draft"
+                      className={`space-y-2 rounded-lg border p-3 ${d.include ? "border-border" : "border-border/50 opacity-60"}`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          aria-label={`Include task ${i + 1}`}
+                          checked={d.include}
+                          onChange={(e) => update(i, { include: e.target.checked })}
+                          className="h-4 w-4 accent-primary"
+                        />
+                        <Input
+                          aria-label={`Title ${i + 1}`}
+                          value={d.title}
+                          maxLength={120}
+                          onChange={(e) => update(i, { title: e.target.value })}
+                          aria-invalid={d.include && !d.title.trim()}
+                        />
+                      </div>
+                      <Input
+                        aria-label={`Description ${i + 1}`}
+                        value={d.description}
+                        maxLength={2000}
+                        placeholder="No description"
+                        onChange={(e) => update(i, { description: e.target.value })}
+                      />
+                      <div className="grid grid-cols-2 gap-3">
+                        <Select
+                          items={PRIORITY_LABELS}
+                          value={d.priority}
+                          onValueChange={(v) =>
+                            update(i, { priority: (v ?? "MEDIUM") as DraftItem["priority"] })
+                          }
+                        >
+                          <SelectTrigger aria-label={`Priority ${i + 1}`} className="min-w-[130px]">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {Object.entries(PRIORITY_LABELS).map(([value, label]) => (
+                              <SelectItem key={value} value={value}>
+                                {label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Input
+                          type="date"
+                          aria-label={`Due date ${i + 1}`}
+                          value={d.dueDate}
+                          onChange={(e) => update(i, { dueDate: e.target.value })}
+                          className="accent-primary [color-scheme:light]"
+                        />
+                      </div>
+                    </div>
+                  ))}
             </div>
 
             <div className="flex gap-2 pt-2">
-              <Button variant="outline" onClick={() => setResult(null)} className="flex-1 gap-2">
+              <Button variant="outline" onClick={handleBack} className="flex-1 gap-2">
                 <Undo2 className="h-4 w-4" />
                 Back
               </Button>
-              <Button onClick={handleCreate} disabled={creating} className="flex-1 gap-2">
-                {creating ? "Creating..." : (
-                  <>
-                    <Check className="h-4 w-4" />
-                    Create Task
-                  </>
-                )}
+              <Button onClick={handleCreate} disabled={!canCreate} className="flex-1 gap-2">
+                {creating
+                  ? "Creating..."
+                  : `Create ${selected.length} task${selected.length === 1 ? "" : "s"}`}
               </Button>
             </div>
           </div>

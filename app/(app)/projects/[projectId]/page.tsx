@@ -8,6 +8,7 @@ import { CreateTaskDialog } from "@/components/task/CreateTaskDialog";
 import { AiTaskDialog } from "@/components/task/AiTaskDialog";
 import { PaginationNav } from "@/components/common/PaginationNav";
 import { ProjectDeleteButton } from "@/components/project/ProjectDeleteButton";
+import { isAiConfigured } from "@/lib/ai/model";
 import Link from "next/link";
 
 const PAGE_SIZE = 20;
@@ -30,7 +31,7 @@ export default async function ProjectDetailPage({
     getProjectById(projectId, user.id),
     listTasks({ projectId, page: currentPage, pageSize: PAGE_SIZE }, user.id),
   ]);
-  const aiTaskCreationEnabled = Boolean(process.env.DEEPSEEK_API_KEY);
+  const aiTaskCreationEnabled = isAiConfigured();
   // Assignee options for the create dialog; viewers cannot create tasks.
   const members =
     userRole !== "VIEWER"
