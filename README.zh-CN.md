@@ -261,8 +261,8 @@ pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（113 �
 
 | 测试文件 | 测试数 | 覆盖内容 |
 |---|---|---|
-| `tenant-isolation.test.ts` | 28 | 基于成员关系的数据访问；非成员被拒绝（[ADR 0002](docs/adr/0002-membership-scoped-tenant-isolation-and-rbac.md)） |
-| `rbac.test.ts` | 24 | 基于角色的权限检查（[ADR 0002](docs/adr/0002-membership-scoped-tenant-isolation-and-rbac.md)） |
+| `tenant-isolation.test.ts` | 26 | 基于成员关系的数据访问；非成员被拒绝（[ADR 0002](docs/adr/0002-membership-scoped-tenant-isolation-and-rbac.md)） |
+| `rbac.test.ts` | 26 | 基于角色的权限检查（[ADR 0002](docs/adr/0002-membership-scoped-tenant-isolation-and-rbac.md)） |
 | `task-concurrency.test.ts` | 4 | 确定性的状态竞争：有且仅有一个写入者成功，失败者收到 409，且恰好写入一条 ActivityLog（[ADR 0003](docs/adr/0003-optimistic-concurrency-for-task-status.md)） |
 | `session-cleanup.test.ts` | 7 | 认证变更中的过期 Session 清理（[ADR 0004](docs/adr/0004-expired-session-cleanup-in-auth-mutations.md)） |
 | `task-listing.test.ts` | 13 | 任务列表与筛选 |

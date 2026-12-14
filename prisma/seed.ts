@@ -86,7 +86,7 @@ async function main() {
   });
   await prisma.comment.create({ data: { taskId: task3.id, userId: alice.id, content: "I'll need some bullet points from the product team." } });
 
-  const task4 = await prisma.task.create({
+  await prisma.task.create({
     data: { projectId: proj2.id, title: "Design Ad Banners", status: "TODO", priority: "LOW", creatorId: charlie.id },
   });
 
@@ -101,7 +101,7 @@ async function main() {
     ]
   });
 
-  const task6 = await prisma.task.create({
+  await prisma.task.create({
     data: { projectId: proj3.id, title: "UI Kit Finalization", status: "TODO", priority: "MEDIUM", creatorId: bob.id, assigneeId: alice.id },
   });
 

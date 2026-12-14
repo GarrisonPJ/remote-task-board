@@ -261,8 +261,8 @@ pnpm test:integration # Vitest integration tests against real PostgreSQL (113 te
 
 | Test file | Tests | Covers |
 |---|---|---|
-| `tenant-isolation.test.ts` | 28 | Membership-scoped data access; non-members are refused ([ADR 0002](docs/adr/0002-membership-scoped-tenant-isolation-and-rbac.md)) |
-| `rbac.test.ts` | 24 | Role-based permission checks ([ADR 0002](docs/adr/0002-membership-scoped-tenant-isolation-and-rbac.md)) |
+| `tenant-isolation.test.ts` | 26 | Membership-scoped data access; non-members are refused ([ADR 0002](docs/adr/0002-membership-scoped-tenant-isolation-and-rbac.md)) |
+| `rbac.test.ts` | 26 | Role-based permission checks ([ADR 0002](docs/adr/0002-membership-scoped-tenant-isolation-and-rbac.md)) |
 | `task-concurrency.test.ts` | 4 | Deterministic status race: exactly one writer wins, the loser gets 409, exactly one ActivityLog row ([ADR 0003](docs/adr/0003-optimistic-concurrency-for-task-status.md)) |
 | `session-cleanup.test.ts` | 7 | Expired session cleanup in auth mutations ([ADR 0004](docs/adr/0004-expired-session-cleanup-in-auth-mutations.md)) |
 | `task-listing.test.ts` | 13 | Task listing and filters |
