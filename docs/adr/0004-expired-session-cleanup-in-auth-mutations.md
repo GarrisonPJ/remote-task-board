@@ -1,6 +1,7 @@
 # 0004. Expired-session cleanup moved from per-request middleware into auth mutations
 
 - Status: Accepted
+- Updated: 2026-12-14 — removed a stale note about an unused import in `lib/auth.ts`
 - Date: 2026-06-03
 
 ## Context
@@ -29,5 +30,4 @@ Negative / known limitations:
 - The throttle is per process, so it limits but does not eliminate concurrent cleanups across instances.
 - If nobody logs in, nothing is cleaned; expired rows accumulate (harmless for correctness, only storage).
 - Errors are swallowed silently, so a persistently failing cleanup would go unnoticed.
-- `lib/auth.ts` still imports `cleanupExpiredSessions` without using it, and its header comment still calls the module "Auth middleware".
 - A scheduled job is the long-term fix.

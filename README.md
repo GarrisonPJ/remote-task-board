@@ -44,6 +44,20 @@
 
 ---
 
+## Engineering decisions
+
+Each decision is recorded as an ADR with context, alternatives and known limitations.
+
+- **Server Components read, Server Actions write**: one read path and one validated write pipeline; REST stays as the public API. [ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)
+- **One error contract**: a single `mapError` turns Zod, Prisma and domain errors into the same codes for REST and Server Actions. [ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)
+- **Service layer owns the rules**: authorization and business logic live in `services/`; route handlers and actions are thin adapters. [ADR 0005](docs/adr/0005-service-layer-as-single-home-of-business-logic.md)
+- **Tenant isolation inside the query**: membership-scoped Prisma filters, 404 (not 403) for non-members. [ADR 0002](docs/adr/0002-membership-scoped-tenant-isolation-and-rbac.md)
+- **Optimistic concurrency for status changes**: conditional update plus audit row in one transaction; a lost race returns 409. [ADR 0003](docs/adr/0003-optimistic-concurrency-for-task-status.md)
+- **Custom cookie + database session auth**: revocable sessions, no auth library. [ADR 0001](docs/adr/0001-custom-cookie-database-session-auth.md)
+- **Session cleanup off the hot path**: expired rows are removed on login/register. [ADR 0004](docs/adr/0004-expired-session-cleanup-in-auth-mutations.md)
+
+---
+
 ## Screenshots
 
 <details open>
@@ -89,28 +103,35 @@
 ```mermaid
 graph TB
     subgraph Client["🖥️ Client"]
-        RSC["Server Components<br/>(stable page reads)"]
-        RQ["React Query<br/>(filters, search, pagination)"]
+        RSC["Server Components<br/>(all page reads, URL-driven filters)"]
+        CC["Client components<br/>(forms, useOptimistic)"]
     end
 
-    subgraph API["🔌 API Layer"]
-        RH["Route Handlers<br/>Zod validation + Auth"]
+    subgraph API["🔌 Adapters"]
+        SA["Server Actions<br/>requireUser → Zod → service → revalidate"]
+        RH["Route Handlers (public REST API)<br/>requireUser → Zod → service"]
+        EM["mapError<br/>shared error contract"]
     end
 
     subgraph Service["⚙️ Service Layer"]
         AS["Auth Service<br/>bcrypt + Session DB"]
         TS["Task Service<br/>State Machine + $transaction"]
-        PS["Permission Service<br/>RBAC + join-chain isolation"]
+        PS["Workspace / Project / Comment Services<br/>RBAC + membership-scoped isolation"]
     end
 
     subgraph DB["🗄️ Data"]
-        PG[("PostgreSQL 16<br/>7 tables · 3 enums<br/>cascade deletes")]
+        PG[("PostgreSQL 16<br/>8 tables · 3 enums<br/>cascade deletes")]
         Prisma["Prisma 7<br/>relation filters · DTO mapping"]
     end
 
     RSC --> AS
     RSC --> TS
-    RQ --> RH
+    CC --> SA
+    SA --> AS
+    SA --> TS
+    SA --> PS
+    SA -.-> EM
+    RH -.-> EM
     RH --> AS
     RH --> TS
     RH --> PS
@@ -127,10 +148,10 @@ graph TB
 | **State Machine** | `TODO → IN_PROGRESS → IN_REVIEW → DONE` with cancel & revive paths. Invalid transitions rejected server-side, each wrapped in Prisma `$transaction` for atomic status + activity log writes. |
 | **Data Isolation** | Multi-tenant isolation via Prisma relation filters: `Task → Project → Workspace → WorkspaceMember(where userId = actorId)`. No middleware checks — the query itself is the guard. |
 | **RBAC** | Three roles: OWNER (full access), MEMBER (own tasks only), VIEWER (read-only). Permission functions in `lib/constants.ts` shared between server and client for consistent guard rendering. |
-| **Hybrid Data Fetching** | Server Components for stable page reads (dashboard, workspace, project, task detail); React Query + Route Handlers for interactive task list with URL-driven filters and pagination. |
+| **Server reads, Server Actions writes** | Pages are Server Components calling services directly, with filters and pagination in the URL. UI writes are Server Actions (`requireUser` → Zod → service → `revalidateApp()`); REST Route Handlers remain as the public API. Both share one error mapper. |
 | **Custom Auth** | bcryptjs (12 rounds) + httpOnly cookie + Session table. No JWTs, no third-party auth. Logout is instant (`DELETE FROM Session`). |
 
-> Full architecture documentation: [`CONTEXT.md`](CONTEXT.md) · [ADR index](docs/adr/)
+> Domain language and scope: [`CONTEXT.md`](CONTEXT.md) · [ADR index](docs/adr/)
 
 ---
 
@@ -138,16 +159,16 @@ graph TB
 
 | Layer | Choice | Why |
 |---|---|---|
-| Framework | **Next.js 16** (App Router) | Server Components for stable reads; Route Handlers for mutations with auth |
-| Language | **TypeScript 5** (strict) | Full strict mode — no `any`, no `as` casts in business logic |
+| Framework | **Next.js 16.5** (App Router) | Server Components for reads; Server Actions for UI writes; Route Handlers as the public REST API |
+| Language | **TypeScript 5** (strict) | Full strict mode |
 | Database | **PostgreSQL 16** | Real relational DB with referential integrity, cascade deletes, composite unique keys |
 | ORM | **Prisma 7** | Type-safe queries with `@prisma/adapter-pg`. Join-chain filtering for data isolation |
 | Auth | **Custom session** (bcryptjs + httpOnly cookie) | Session table in PostgreSQL. `SameSite=Lax`, `HttpOnly`, secure in production |
 | UI | **Tailwind CSS v4** + **shadcn/ui** + **@base-ui/react** | CSS variable design tokens. Full dark mode. `prefers-reduced-motion` respected |
-| Client State | **TanStack React Query v5** | Task list with URL-driven filters/pagination. Cache invalidation on mutations |
-| Validation | **Zod v4** | Server-side input validation on every Route Handler. Shared schemas with type inference |
-| E2E | **Playwright** | 26 E2E + 45 unit = 71 tests across 6 spec files + 5 unit test files |
-| CI | **GitHub Actions** | Postgres service container → migrate → seed → typecheck → build → unit test + coverage → E2E |
+| Client State | None (no client cache library) | Server state is read on the server; filters live in the URL; `useOptimistic` for status/priority controls |
+| Validation | **Zod v4** | Server-side input validation on every Route Handler and Server Action. Shared schemas with type inference |
+| E2E | **Playwright** + **Vitest** | 29 E2E (8 spec files) + 78 unit (10 files) = 107 tests |
+| CI | **GitHub Actions** | Postgres service container → migrate → seed → lint → typecheck → build → unit tests with coverage thresholds → Playwright E2E |
 | AI (opt-in) | **OpenAI SDK / DeepSeek** | Natural-language task creation. Hidden unless `DEEPSEEK_API_KEY` is set |
 
 ---
@@ -156,7 +177,7 @@ graph TB
 
 ### Prerequisites
 
-- **Node.js** 20+ · **pnpm** 9
+- **Node.js** 20+ · **pnpm** (version pinned via the `packageManager` field; run `corepack enable` once)
 - **Docker** (for PostgreSQL) or a running PostgreSQL 16 instance
 
 ### One-command launch
@@ -168,7 +189,7 @@ git clone https://github.com/GarrisonPJ/remote-task-board.git && cd remote-task-
 # Start PostgreSQL
 docker compose up -d
 
-# Install, migrate, seed, and start dev server
+# Install, migrate, seed, and start dev server (Prisma loads .env via prisma.config.ts, no export needed)
 pnpm install && cp .env.example .env && pnpm prisma:generate && pnpm prisma:migrate && pnpm db:seed && pnpm dev
 ```
 
@@ -183,6 +204,7 @@ pnpm install
 docker compose up -d
 
 # Or use your own PostgreSQL — just update DATABASE_URL in .env
+# (Prisma loads .env via prisma.config.ts; no manual export needed)
 cp .env.example .env
 
 # Generate Prisma client, run migrations, seed demo data
@@ -207,11 +229,11 @@ pnpm dev
 
 ## Testing Strategy
 
-**71 tests** across Playwright (E2E) and Vitest (unit), all running against a real PostgreSQL instance — no mocks.
+**107 tests**: 29 Playwright E2E tests (8 spec files) run against a real PostgreSQL instance with no mocks, plus 78 Vitest unit tests (10 files).
 
 ```bash
-pnpm test:e2e        # Playwright E2E (26 tests, 6 specs)
-pnpm test:unit       # Vitest unit tests (45 tests)
+pnpm test:e2e        # Playwright E2E (29 tests, 8 specs)
+pnpm test:unit       # Vitest unit tests (78 tests, 10 files)
 pnpm test:coverage   # Vitest with coverage report
 ```
 
@@ -222,9 +244,11 @@ pnpm test:coverage   # Vitest with coverage report
 | `permission.spec.ts` | 5 | MEMBER cannot delete others' tasks; VIEWER cannot create; OWNER bypasses restrictions |
 | `isolation.spec.ts` | 3 | User A cannot see User B's data, even with a known UUID |
 | `api-security.spec.ts` | 6 | Unauthenticated 401; non-member 404; input validation (empty title, invalid status, bad email) |
-| `comment-flow.spec.ts` | 3 | Comment CRUD; empty content rejection; unauthenticated 401 |
+| `comment-flow.spec.ts` | 3 | Comment create/list; empty content rejection; unauthenticated 401 |
+| `task-ui.spec.ts` | 2 | Browser-driven task lifecycle through Server Actions; updates appear without reload (guards the Next 16.2 router bug) |
+| `workspace-ui.spec.ts` | 1 | Browser-driven workspace, project and member flows |
 
-CI pipeline: `Postgres service container` → `migrate` → `seed` → `typecheck` → `build` → `unit test + coverage` → `Playwright E2E`
+CI pipeline: `Postgres service container` → `migrate` → `seed` → `lint` → `typecheck` → `build` → `unit tests + coverage thresholds` → `Playwright E2E`
 
 ---
 
@@ -239,7 +263,7 @@ remote-task-board/
 │   │   ├── projects/[id]/
 │   │   └── tasks/
 │   ├── (auth)/             # Login, register (no sidebar)
-│   └── api/                # Route Handlers with auth + Zod validation
+│   └── api/                # Route Handlers: public REST API (auth + Zod validation)
 ├── components/
 │   ├── ui/                 # shadcn/ui primitives
 │   ├── layout/             # AppShell, Sidebar, Header
@@ -247,8 +271,9 @@ remote-task-board/
 │   ├── project/            # ProjectCard, CreateDialog
 │   ├── task/               # TaskList, TaskForm, TaskFilters, TaskStatusControl
 │   └── comment/            # CommentList, CommentForm
-├── lib/                    # Infrastructure: prisma, auth, env, constants, errors, cookie-options
-├── services/               # Business logic: auth, workspace, project, task, comment
+├── actions/                # Server Actions (UI writes)
+├── lib/                    # Infrastructure: prisma, auth, env, constants, errors, error-mapping, action-result
+├── services/               # Business logic: auth, workspace, project, task, comment, activity
 ├── schemas/                # Zod input validation schemas
 ├── types/                  # Domain types (DTOs) + API response types
 ├── prisma/                 # Schema, migrations, seed
@@ -259,7 +284,7 @@ remote-task-board/
 
 ## Scope Boundaries
 
-- Activity log tracks status changes only — not a full audit trail
+- Activity log records task events (created, status changed, updated, deleted) — not a full audit trail
 - Comments support create/list only; no edit, delete, or threaded replies
 - Designed for small teams (5–50 members), not enterprise org hierarchies
 

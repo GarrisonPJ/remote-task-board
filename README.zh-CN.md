@@ -44,6 +44,20 @@
 
 ---
 
+## 工程决策
+
+每项决策都以 ADR 记录了背景、备选方案和已知局限。
+
+- **Server Components 读、Server Actions 写**：统一的读取路径与带校验的写入流水线；REST 保留为公开 API。[ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)
+- **统一错误契约**：一个 `mapError` 将 Zod、Prisma 与领域错误映射为 REST 与 Server Actions 共用的错误码。[ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)
+- **服务层掌握业务规则**：授权与业务逻辑集中在 `services/`，Route Handler 与 Action 只是薄适配层。[ADR 0005](docs/adr/0005-service-layer-as-single-home-of-business-logic.md)
+- **租户隔离写在查询里**：以成员关系限定的 Prisma 过滤，非成员返回 404 而非 403。[ADR 0002](docs/adr/0002-membership-scoped-tenant-isolation-and-rbac.md)
+- **状态变更的乐观并发控制**：条件更新与审计记录在同一事务中，竞争失败返回 409。[ADR 0003](docs/adr/0003-optimistic-concurrency-for-task-status.md)
+- **自定义 Cookie + 数据库 Session 认证**：可撤销的会话，不依赖认证库。[ADR 0001](docs/adr/0001-custom-cookie-database-session-auth.md)
+- **过期 Session 清理移出热路径**：在登录/注册时清理。[ADR 0004](docs/adr/0004-expired-session-cleanup-in-auth-mutations.md)
+
+---
+
 ## 界面截图
 
 <details open>
@@ -89,28 +103,35 @@
 ```mermaid
 graph TB
     subgraph Client["🖥️ 客户端"]
-        RSC["Server Components<br/>(稳定页面读取)"]
-        RQ["React Query<br/>(筛选、搜索、分页)"]
+        RSC["Server Components<br/>(全部页面读取，URL 驱动筛选)"]
+        CC["客户端组件<br/>(表单、useOptimistic)"]
     end
 
-    subgraph API["🔌 API 层"]
-        RH["Route Handlers<br/>Zod 校验 + Auth"]
+    subgraph API["🔌 适配层"]
+        SA["Server Actions<br/>requireUser → Zod → 服务 → revalidate"]
+        RH["Route Handlers（公开 REST API）<br/>requireUser → Zod → 服务"]
+        EM["mapError<br/>共享错误契约"]
     end
 
     subgraph Service["⚙️ 服务层"]
         AS["Auth Service<br/>bcrypt + Session DB"]
         TS["Task Service<br/>状态机 + $transaction"]
-        PS["Permission Service<br/>RBAC + 关联链路隔离"]
+        PS["Workspace / Project / Comment Service<br/>RBAC + 成员关系隔离"]
     end
 
     subgraph DB["🗄️ 数据层"]
-        PG[("PostgreSQL 16<br/>7 张表 · 3 个枚举<br/>级联删除")]
+        PG[("PostgreSQL 16<br/>8 张表 · 3 个枚举<br/>级联删除")]
         Prisma["Prisma 7<br/>关系过滤 · DTO 映射"]
     end
 
     RSC --> AS
     RSC --> TS
-    RQ --> RH
+    CC --> SA
+    SA --> AS
+    SA --> TS
+    SA --> PS
+    SA -.-> EM
+    RH -.-> EM
     RH --> AS
     RH --> TS
     RH --> PS
@@ -127,10 +148,10 @@ graph TB
 | **状态机** | `TODO → IN_PROGRESS → IN_REVIEW → DONE`，支持取消与恢复路径。无效的状态转换在服务端被拒绝，每次状态变更包裹在 Prisma `$transaction` 中确保任务更新与活动日志原子写入。 |
 | **数据隔离** | 多租户隔离通过 Prisma 关系过滤实现：`Task → Project → Workspace → WorkspaceMember(where userId = actorId)`。查询本身就是隔离边界，无需中间件拦截。 |
 | **RBAC 权限** | 三级角色：OWNER（完全控制）、MEMBER（仅自己的任务）、VIEWER（只读）。权限函数在 `lib/constants.ts` 中统一定义，服务端与客户端共享，确保 UI 守卫一致性。 |
-| **混合数据获取** | 稳定页面读取走 Server Components（仪表盘、工作区、项目、任务详情）；交互式任务列表走 React Query + Route Handlers，筛选条件通过 URL 参数驱动。 |
+| **服务端读、Server Actions 写** | 页面均为直接调用服务层的 Server Components，筛选与分页由 URL 驱动。UI 写操作为 Server Actions（`requireUser` → Zod → 服务 → `revalidateApp()`）；REST Route Handlers 保留为公开 API，两者共用同一个错误映射。 |
 | **自定义认证** | bcryptjs（12 轮哈希）+ httpOnly Cookie + Session 表。无 JWT，无第三方认证服务。登出即删 Session 记录，即时生效。 |
 
-> 完整架构文档：[`CONTEXT.md`](CONTEXT.md) · [ADR 索引](docs/adr/)
+> 领域术语与范围：[`CONTEXT.md`](CONTEXT.md) · [ADR 索引](docs/adr/)
 
 ---
 
@@ -138,16 +159,16 @@ graph TB
 
 | 层级 | 技术选型 | 理由 |
 |---|---|---|
-| 框架 | **Next.js 16** (App Router) | Server Components 处理稳定页面读取；Route Handlers 处理带认证的写操作 |
-| 语言 | **TypeScript 5** (strict) | 全 strict 模式 — 业务逻辑中无 `any`、无 `as` 强制转换 |
+| 框架 | **Next.js 16.5** (App Router) | Server Components 负责读取；Server Actions 负责 UI 写操作；Route Handlers 作为公开 REST API |
+| 语言 | **TypeScript 5** (strict) | 全 strict 模式 |
 | 数据库 | **PostgreSQL 16** | 真正的关系型数据库，引用完整性、级联删除、复合唯一键 |
 | ORM | **Prisma 7** | 类型安全查询，`@prisma/adapter-pg` 适配器。关联链路过滤实现数据隔离 |
 | 认证 | **自定义 Session** (bcryptjs + httpOnly cookie) | Session 存 PostgreSQL，`SameSite=Lax`，`HttpOnly`，生产环境启用 `Secure` |
 | UI | **Tailwind CSS v4** + **shadcn/ui** + **@base-ui/react** | CSS 变量设计令牌。完整暗色模式。尊重 `prefers-reduced-motion` |
-| 客户端状态 | **TanStack React Query v5** | 任务列表的 URL 驱动筛选/分页。写操作自动失效缓存 |
-| 校验 | **Zod v4** | 每个 Route Handler 均做服务端输入校验。Schema 与 TypeScript 类型推导共享 |
-| E2E 测试 | **Playwright** | 26 个 E2E + 45 个单元 = 71 个测试，覆盖 6 个 spec + 5 个单元测试文件 |
-| CI | **GitHub Actions** | Postgres service container → migrate → seed → typecheck → build → unit test + coverage → E2E |
+| 客户端状态 | 无（不使用客户端缓存库） | 服务端状态在服务端读取；筛选条件在 URL 中；状态/优先级控件使用 `useOptimistic` |
+| 校验 | **Zod v4** | 每个 Route Handler 与 Server Action 均做服务端输入校验。Schema 与 TypeScript 类型推导共享 |
+| E2E 测试 | **Playwright** + **Vitest** | 29 个 E2E（8 个 spec）+ 78 个单元（10 个文件）= 107 个测试 |
+| CI | **GitHub Actions** | Postgres service container → migrate → seed → lint → typecheck → build → 单元测试（含覆盖率阈值）→ Playwright E2E |
 | AI（可选） | **OpenAI SDK / DeepSeek** | 自然语言创建任务。未配置 `DEEPSEEK_API_KEY` 时自动隐藏 |
 
 ---
@@ -156,7 +177,7 @@ graph TB
 
 ### 环境要求
 
-- **Node.js** 20+ · **pnpm** 9
+- **Node.js** 20+ · **pnpm**（版本由 `packageManager` 字段固定；首次使用请运行 `corepack enable`）
 - **Docker**（用于 PostgreSQL）或已有的 PostgreSQL 16 实例
 
 ### 一行命令启动
@@ -168,7 +189,7 @@ git clone https://github.com/GarrisonPJ/remote-task-board.git && cd remote-task-
 # 启动 PostgreSQL
 docker compose up -d
 
-# 安装依赖、初始化数据库、启动开发服务器
+# 安装依赖、初始化数据库、启动开发服务器（Prisma 通过 prisma.config.ts 自动加载 .env，无需手动 export）
 pnpm install && cp .env.example .env && pnpm prisma:generate && pnpm prisma:migrate && pnpm db:seed && pnpm dev
 ```
 
@@ -183,6 +204,7 @@ pnpm install
 docker compose up -d
 
 # 或使用自己的 PostgreSQL — 修改 .env 中的 DATABASE_URL 即可
+# （Prisma 通过 prisma.config.ts 自动加载 .env，无需手动 export）
 cp .env.example .env
 
 # 生成 Prisma Client、执行迁移、填充演示数据
@@ -207,11 +229,11 @@ pnpm dev
 
 ## 测试策略
 
-**71 个测试**覆盖 Playwright (E2E) 和 Vitest (单元测试)，全部基于真实 PostgreSQL 实例运行——零 Mock。
+**107 个测试**：29 个 Playwright E2E 测试（8 个 spec）基于真实 PostgreSQL 运行、零 Mock，另有 78 个 Vitest 单元测试（10 个文件）。
 
 ```bash
-pnpm test:e2e        # Playwright E2E（26 个测试，6 个 spec）
-pnpm test:unit       # Vitest 单元测试（45 个测试）
+pnpm test:e2e        # Playwright E2E（29 个测试，8 个 spec）
+pnpm test:unit       # Vitest 单元测试（78 个测试，10 个文件）
 pnpm test:coverage   # Vitest + 覆盖率报告
 ```
 
@@ -222,9 +244,11 @@ pnpm test:coverage   # Vitest + 覆盖率报告
 | `permission.spec.ts` | 5 | MEMBER 不可删除他人任务；VIEWER 不可创建任务；OWNER 可绕过删除限制 |
 | `isolation.spec.ts` | 3 | 用户 A 无法看到用户 B 的数据，即使知道 UUID |
 | `api-security.spec.ts` | 6 | 未认证请求返回 401；非成员访问返回 404；输入校验（空标题、无效状态、无效邮箱） |
-| `comment-flow.spec.ts` | 3 | 评论增删查；空内容拒绝；未认证 401 |
+| `comment-flow.spec.ts` | 3 | 评论创建/列表；空内容拒绝；未认证 401 |
+| `task-ui.spec.ts` | 2 | 通过 Server Actions 驱动浏览器完成任务全流程；更新无需刷新即可呈现（防范 Next 16.2 路由缓存缺陷） |
+| `workspace-ui.spec.ts` | 1 | 浏览器驱动的工作区、项目与成员流程 |
 
-CI 流水线：`Postgres service container` → `migrate` → `seed` → `typecheck` → `build` → `unit test + coverage` → `Playwright E2E`
+CI 流水线：`Postgres service container` → `migrate` → `seed` → `lint` → `typecheck` → `build` → `单元测试 + 覆盖率阈值` → `Playwright E2E`
 
 ---
 
@@ -239,7 +263,7 @@ remote-task-board/
 │   │   ├── projects/[id]/
 │   │   └── tasks/
 │   ├── (auth)/             # 登录、注册（无侧边栏）
-│   └── api/                # Route Handlers（认证 + Zod 校验）
+│   └── api/                # Route Handlers：公开 REST API（认证 + Zod 校验）
 ├── components/
 │   ├── ui/                 # shadcn/ui 基础组件
 │   ├── layout/             # AppShell, Sidebar, Header
@@ -247,8 +271,9 @@ remote-task-board/
 │   ├── project/            # ProjectCard, CreateDialog
 │   ├── task/               # TaskList, TaskForm, TaskFilters, TaskStatusControl
 │   └── comment/            # CommentList, CommentForm
-├── lib/                    # 基础设施：prisma, auth, env, constants, errors, cookie-options
-├── services/               # 业务逻辑：auth, workspace, project, task, comment
+├── actions/                # Server Actions（UI 写操作）
+├── lib/                    # 基础设施：prisma, auth, env, constants, errors, error-mapping, action-result
+├── services/               # 业务逻辑：auth, workspace, project, task, comment, activity
 ├── schemas/                # Zod 输入校验 Schema
 ├── types/                  # 领域类型（DTO）+ API 响应类型
 ├── prisma/                 # Schema、迁移、种子数据
@@ -259,7 +284,7 @@ remote-task-board/
 
 ## 功能范围说明
 
-- ActivityLog 目前记录状态变更，非完整审计追踪
+- ActivityLog 记录任务事件（创建、状态变更、更新、删除），非完整审计追踪
 - 评论支持创建和列表展示，暂不支持编辑、删除和嵌套回复
 - 面向小团队设计（5–50 人），不覆盖企业级组织层级
 

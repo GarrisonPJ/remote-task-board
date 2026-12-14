@@ -1,6 +1,7 @@
 # 0002. Tenant isolation via membership-scoped queries and role-based permissions
 
 - Status: Accepted
+- Updated: 2026-12-14 — activity feed now goes through `services/activity.service.ts` instead of querying Prisma in the route
 - Date: 2026-05-26
 
 ## Context
@@ -35,5 +36,5 @@ Positive:
 Negative / known limitations:
 - Isolation is a convention enforced by code review and tests, not by the database; a new query that skips the membership join would leak. The same join is repeated in several services.
 - Permission helpers are not fully centralised: project and workspace helpers (`canCreateProject`, `canManageWorkspace`, ...) are private to their service files rather than in `lib/constants.ts`.
-- `GET /api/activity` (`app/api/activity/route.ts`) queries Prisma directly instead of going through a service, and filters via the task relation, so activity rows whose `taskId` was set to null (for example task deletions, see 0003) do not appear in that feed.
+- The activity feed (`listRecentActivity` in `services/activity.service.ts`, used by the dashboard and `GET /api/activity`) filters via the task relation, so activity rows whose `taskId` was set to null (for example task deletions, see 0003) do not appear in that feed.
 - In `updateTask`, the priority permission check runs inside the transaction after the update statement; a failing check rolls the transaction back, but the ordering is unusual.

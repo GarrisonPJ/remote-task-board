@@ -9,8 +9,8 @@ enforcement, interactive UI, and automated testing.
 
 ## Non-Goals / Scope Boundaries
 
-- Activity log tracks status changes only -- not a full audit trail.
-- Real-time collaboration is supported via WebSockets (Pusher) for task board updates.
+- Activity log records task events (created, status changed, updated, deleted) -- not a full audit trail.
+- No real-time collaboration: pages show server state as of the last navigation or mutation. (Planned / not implemented: live updates via WebSockets or Pusher; there is no such dependency or code.)
 - Comments support create/list only; no edit, delete, or threaded replies.
 - Designed for small teams (5-50 members), not enterprise org hierarchies.
 
@@ -19,12 +19,12 @@ enforcement, interactive UI, and automated testing.
 | Constraint | Detail |
 |---|---|
 | Database | PostgreSQL 16 required (no SQLite fallback) |
-| Runtime | Node.js 20+, pnpm 9 |
+| Runtime | Node.js 20+, pnpm (version pinned via the `packageManager` field; run `corepack enable`) |
 | ORM | Prisma 7 with `@prisma/adapter-pg` |
-| Framework | Next.js 16 App Router (Server Components + Route Handlers) |
+| Framework | Next.js 16.5 App Router. Reads: Server Components. UI writes: Server Actions. Public REST API: Route Handlers ([ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)) |
 | Auth | Custom session auth in PostgreSQL (no Auth0/NextAuth) |
 | UI Framework | Tailwind CSS v4 + shadcn/ui + Base UI primitives (with Next-Themes Dark Mode) |
-| Validation | Zod v4 on every Route Handler |
+| Validation | Zod v4 on every Route Handler and Server Action |
 | E2E Testing | Playwright with real PostgreSQL (no mocking) |
 | Locale | English (code, docs, comments) |
 
@@ -43,8 +43,8 @@ enforcement, interactive UI, and automated testing.
 | **OWNER** | Full permissions: create/edit/delete any resource, manage member roles (invite/remove/change role), modify task priority, view Activity Log, delete workspace and projects. |
 | **MEMBER** | Can create and edit tasks and projects. Can delete tasks they created. Can change status on tasks they are assigned to. Cannot manage members. |
 | **VIEWER** | Read-only access. Can see the Board and all Tasks but cannot create, update, or delete anything. Cannot manage members. _Avoid_: Observer, read-only user, spectator |
-| **Authorization Policy** | The declarative set of rules that determines which actions each Role can perform. Maps action identifiers (e.g., `task:delete`) to allowed Roles and contextual conditions (e.g., whether the actor is the Task creator). The single source of truth for access control. _Avoid_: Permission rules, ACL, access matrix |
-| **ActivityLog** | Records every task status transition (actor, from status, to status, timestamp). |
+| **Authorization Policy** | The set of rules that determines which actions each Role can perform. Implemented as pure functions (`canDeleteTask(role, creatorId, actorId)`, ...) in `lib/constants.ts` for task and comment rules, plus private helpers in the project and workspace services. Enforced in services, not in route handlers or actions. _Avoid_: Permission rules, ACL, access matrix |
+| **ActivityLog** | Records task events: `CREATED`, `STATUS_CHANGED`, `UPDATED`, `DELETED` (actor, action, from/to status where relevant, timestamp). Survives task deletion (see ADR 0003). |
 | **Session** | Server-side session record with 7-day expiry. Linked to `User` via `userId`. |
 
 ## Example Dialogues
@@ -61,13 +61,13 @@ enforcement, interactive UI, and automated testing.
 >
 > **Dev**: "What if two people edit the same task at once?"
 >
-> **Domain Expert**: "Last write wins. The final state is whatever the server processed last. Conflicts are rare because status transitions have a small state space and edits happen through modal dialogs."
+> **Domain Expert**: "For status, the write is conditional on the status the server last read, so a lost race returns 409 Conflict and the user refreshes (ADR 0003). For other fields (title, description, assignee, priority) it is last write wins. Conflicts are rare in practice."
 
 ### Permissions & Resilience
 
 > **Dev**: "A Member wants to delete a Task they didn't create. Can they?"
 >
-> **Domain Expert**: "No. Only the Creator of a Task or an OWNER can delete it. Any Member can update a Task's Status or details, but deletion is restricted."
+> **Domain Expert**: "No. Only the Creator of a Task or an OWNER can delete it. A Member can edit task details, but deletion is restricted to the Creator, and status changes to the Assignee (OWNERs can do both)."
 >
 > **Dev**: "What about Viewers?"
 >
@@ -79,35 +79,39 @@ enforcement, interactive UI, and automated testing.
 
 ## Architecture Decisions
 
+Full records are in [docs/adr/](docs/adr/).
+
 | Decision | Summary | ADR |
 |---|---|---|
-| Custom session auth | bcryptjs + httpOnly cookie + `Session` table. No JWT, no third-party auth. Logout is immediate (DELETE FROM Session). | [0001](docs/adr/0001-custom-session-auth.md) |
-| Hybrid data fetching | Server Components for stable page reads; React Query + Route Handlers for interactive task list with filters/pagination. | [0002](docs/adr/0002-rsc-vs-react-query.md) |
-| Join-chain data isolation | Multi-tenant isolation via Prisma relation filters (Task -> Project -> Workspace -> WorkspaceMember). No RLS, no middleware hooks. | [0003](docs/adr/0003-prisma-join-chain-isolation.md) |
-| Route Handlers over Server Actions | Structured JSON responses, standard HTTP semantics, testable via fetch, shared Zod schemas for type safety. | [0004](docs/adr/0004-route-handlers-over-server-actions.md) |
-| Real-time WebSocket | Pusher is used to broadcast task creation, updates, and deletions to connected clients for an instant real-time board experience. | [0005](docs/adr/0005-no-real-time-websocket.md) (Deprecated) |
-| Last-write-wins over CRDT | Task board edits are low-conflict by nature; CRDT complexity not justified at current scale. | [0006](docs/adr/0006-last-write-wins-over-crdt.md) |
-| Task state machine | Strict transition map shared between service layer and client. Wrapped in Prisma `$transaction` for atomic status + activity log updates. | (embedded in [architecture.md](docs/architecture.md#6-task-state-machine)) |
-| RBAC with task-level exceptions | OWNER bypasses all checks, can modify priority and member roles; MEMBER can delete own tasks and change status on assigned tasks only. | (embedded in [architecture.md](docs/architecture.md#5-permission-model)) |
+| Custom session auth | bcryptjs + httpOnly cookie + `Session` table. No JWT, no third-party auth. Logout is immediate (row deleted). | [0001](docs/adr/0001-custom-cookie-database-session-auth.md) |
+| Membership-scoped isolation and RBAC | Tenant isolation via Prisma relation filters (Task -> Project -> Workspace -> WorkspaceMember); non-members get 404. Role rules are pure functions. No RLS. | [0002](docs/adr/0002-membership-scoped-tenant-isolation-and-rbac.md) |
+| Optimistic concurrency for status | Conditional update plus activity log in one `$transaction`; lost race -> 409. Logs survive task deletion. | [0003](docs/adr/0003-optimistic-concurrency-for-task-status.md) |
+| Session cleanup in auth mutations | Expired sessions are deleted on login/register, not on every request. | [0004](docs/adr/0004-expired-session-cleanup-in-auth-mutations.md) |
+| Service layer | Business rules and authorization live in `services/*.ts`; route handlers and Server Actions are thin adapters. | [0005](docs/adr/0005-service-layer-as-single-home-of-business-logic.md) |
+| Server Components + Server Actions | Reads in Server Components, UI writes as Server Actions (`ActionResult`/`runAction`), REST kept as the public API, one shared `mapError`. TanStack Query removed. | [0006](docs/adr/0006-server-components-reads-server-actions-writes.md) |
+| Task state machine | Transition map `VALID_TRANSITIONS` in `lib/constants.ts`, shared by services and the status control UI. | (in code) |
 
 ## Testing Philosophy
 
 - **E2E tests** (Playwright) run against a real PostgreSQL instance via GitHub
   Actions service container. No mocking of the database.
-- **Unit tests** (Vitest) cover service layer logic, Zod schema validation, and
-  permission/state-machine constants.
+- **Unit tests** (Vitest, 78 tests in 10 files) cover service layer logic, Zod schema
+  validation, permission/state-machine constants, the error contract and Server Action wrappers.
+- **E2E tests** (29 tests in 8 specs) include API-level specs and browser-driven UI specs
+  (`tests/task-ui.spec.ts`, `tests/workspace-ui.spec.ts`).
 - Tests use the same `test` accounts (`alice@test.com` / `bob@test.com`)
   seeded by `prisma/seed.ts`.
-- CI pipeline: Postgres service -> migrate -> typecheck -> build -> Playwright.
+- CI pipeline: Postgres service -> migrate -> seed -> lint -> typecheck -> build -> unit tests with coverage thresholds -> Playwright.
 
 ## Key Files
 
 | File | What it covers |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | Full architecture: data flow, auth flow, permission model, state machine, data isolation |
-| [docs/design-decisions.md](docs/design-decisions.md) | Design system, component decisions, CSS variable strategy |
-| [docs/api.md](docs/api.md) | API endpoint reference (request/response shapes) |
 | [docs/adr/](docs/adr/) | Architecture Decision Records for major tradeoffs |
-| [lib/constants.ts](lib/constants.ts) | Shared state machine transition map and permission helpers |
-| [prisma/schema.prisma](prisma/schema.prisma) | Data model: 7 tables, 3 enums, relations |
+| [lib/constants.ts](lib/constants.ts) | State machine transition map and task/comment permission helpers |
+| [lib/error-mapping.ts](lib/error-mapping.ts) | `mapError`: single error contract for REST and Server Actions |
+| [lib/action-result.ts](lib/action-result.ts) | `ActionResult` / `runAction` for Server Actions |
+| [actions/](actions/) | Server Actions (UI writes) |
+| [services/](services/) | Business logic and authorization |
+| [prisma/schema.prisma](prisma/schema.prisma) | Data model: 8 tables, 3 enums, relations |
 | [tests/](tests/) | Playwright E2E test specs |
