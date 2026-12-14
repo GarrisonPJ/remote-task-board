@@ -160,8 +160,8 @@ graph TB
 | UI | **Tailwind CSS v4** + **shadcn/ui** + **@base-ui/react** | CSS variable design tokens. Full dark mode. `prefers-reduced-motion` respected |
 | Client State | None (no client cache library) | Server state is read on the server; filters live in the URL; `useOptimistic` for status/priority controls |
 | Validation | **Zod v4** | Server-side input validation on every Route Handler and Server Action. Shared schemas with type inference |
-| E2E | **Playwright** + **Vitest** | 29 E2E (8 spec files) + 78 unit (10 files) = 107 tests |
-| CI | **GitHub Actions** | Postgres service container → migrate → seed → lint → typecheck → build → unit tests with coverage thresholds → Playwright E2E |
+| Tests | **Playwright** + **Vitest** | 29 E2E (8 spec files) + 78 unit (10 files) + 85 integration (7 files, real PostgreSQL) = 192 tests |
+| CI | **GitHub Actions** | Postgres service container → migrate → seed → lint → typecheck → build → unit tests with coverage thresholds → integration tests with coverage (dedicated `_test` database) → Playwright E2E |
 | AI (opt-in) | **OpenAI SDK / DeepSeek** | Natural-language task creation. Hidden unless `DEEPSEEK_API_KEY` is set |
 
 ---
@@ -215,12 +215,13 @@ pnpm dev
 
 ## Testing Strategy
 
-**107 tests**: 29 Playwright E2E tests (8 spec files) run against a real PostgreSQL instance with no mocks, plus 78 Vitest unit tests (10 files).
+**192 tests**: 29 Playwright E2E tests (8 spec files) run against a real PostgreSQL instance with no mocks, plus 78 Vitest unit tests (10 files) and 85 Vitest integration tests (7 files) that run against a real PostgreSQL database.
 
 ```bash
 pnpm test:e2e        # Playwright E2E (29 tests, 8 specs)
 pnpm test:unit       # Vitest unit tests (78 tests, 10 files)
 pnpm test:coverage   # Vitest with coverage report
+pnpm test:integration # Vitest integration tests against real PostgreSQL (85 tests, 7 files; needs `docker compose up -d`)
 ```
 
 | Spec | Tests | Coverage |
@@ -234,7 +235,29 @@ pnpm test:coverage   # Vitest with coverage report
 | `task-ui.spec.ts` | 2 | Browser-driven task lifecycle through Server Actions; updates appear without reload (guards the Next 16.2 router bug) |
 | `workspace-ui.spec.ts` | 1 | Browser-driven workspace, project and member flows |
 
-CI pipeline: `Postgres service container` → `migrate` → `seed` → `lint` → `typecheck` → `build` → `unit tests + coverage thresholds` → `Playwright E2E`
+### Integration tests
+
+`integration-tests/` (85 tests, 7 files) calls the `services/` layer directly against PostgreSQL, without the HTTP layer.
+
+- **Database guard:** tests use a dedicated database whose name must end in `_test` (`TEST_DATABASE_URL`, otherwise `DATABASE_URL` with `_test` appended). The suite creates, migrates and truncates that database automatically. A guard refuses to run against any database whose name does not end in `_test`.
+- **Coverage of `services/**`:** 93.8% statements, 90.8% branches, 92.1% functions, 95.7% lines. Thresholds are enforced in CI.
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tenant-isolation.test.ts` | 28 | Membership-scoped data access; non-members are refused ([ADR 0002](docs/adr/0002-membership-scoped-tenant-isolation-and-rbac.md)) |
+| `rbac.test.ts` | 24 | Role-based permission checks ([ADR 0002](docs/adr/0002-membership-scoped-tenant-isolation-and-rbac.md)) |
+| `task-concurrency.test.ts` | 4 | Deterministic status race: exactly one writer wins, the loser gets 409, exactly one ActivityLog row ([ADR 0003](docs/adr/0003-optimistic-concurrency-for-task-status.md)) |
+| `session-cleanup.test.ts` | 7 | Expired session cleanup in auth mutations ([ADR 0004](docs/adr/0004-expired-session-cleanup-in-auth-mutations.md)) |
+| `task-listing.test.ts` | 13 | Task listing and filters |
+| `comments.test.ts` | 6 | Comment services |
+| `unique-constraint.test.ts` | 3 | Unique-constraint violations (P2002) map to 409 |
+
+```bash
+docker compose up -d      # PostgreSQL must be running
+pnpm test:integration   # uses TEST_DATABASE_URL, or DATABASE_URL + "_test"
+```
+
+CI pipeline: `Postgres service container` → `migrate` → `seed` → `lint` → `typecheck` → `build` → `unit tests + coverage thresholds` → `integration tests with coverage (dedicated _test database)` → `Playwright E2E`
 
 ---
 
@@ -263,6 +286,7 @@ remote-task-board/
 ├── schemas/                # Zod input validation schemas
 ├── types/                  # Domain types (DTOs) + API response types
 ├── prisma/                 # Schema, migrations, seed
+├── integration-tests/      # Vitest integration tests against real PostgreSQL (services layer)
 └── tests/                  # Playwright E2E specs
 ```
 

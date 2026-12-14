@@ -3,6 +3,7 @@
 - Status: Accepted
 - Updated: 2026-12-14 — activity feed now goes through `services/activity.service.ts` instead of querying Prisma in the route
 - Date: 2026-05-26
+- Verified by: [integration-tests/tenant-isolation.test.ts](../../integration-tests/tenant-isolation.test.ts) and [integration-tests/rbac.test.ts](../../integration-tests/rbac.test.ts) — membership-scoped access and role checks run against real PostgreSQL
 
 ## Context
 

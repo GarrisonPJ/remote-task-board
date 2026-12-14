@@ -3,6 +3,7 @@
 - Status: Accepted
 - Updated: 2026-12-14 — conflict contract is shared by REST and Server Actions; activity feed reference points to the service
 - Date: 2026-05-31
+- Verified by: [integration-tests/task-concurrency.test.ts](../../integration-tests/task-concurrency.test.ts) — deterministic race: exactly one writer wins, the loser gets 409, one ActivityLog row
 
 ## Context
 

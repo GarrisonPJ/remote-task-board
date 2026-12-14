@@ -160,8 +160,8 @@ graph TB
 | UI | **Tailwind CSS v4** + **shadcn/ui** + **@base-ui/react** | CSS 变量设计令牌。完整暗色模式。尊重 `prefers-reduced-motion` |
 | 客户端状态 | 无（不使用客户端缓存库） | 服务端状态在服务端读取；筛选条件在 URL 中；状态/优先级控件使用 `useOptimistic` |
 | 校验 | **Zod v4** | 每个 Route Handler 与 Server Action 均做服务端输入校验。Schema 与 TypeScript 类型推导共享 |
-| E2E 测试 | **Playwright** + **Vitest** | 29 个 E2E（8 个 spec）+ 78 个单元（10 个文件）= 107 个测试 |
-| CI | **GitHub Actions** | Postgres service container → migrate → seed → lint → typecheck → build → 单元测试（含覆盖率阈值）→ Playwright E2E |
+| 测试 | **Playwright** + **Vitest** | 29 个 E2E（8 个 spec）+ 78 个单元（10 个文件）+ 85 个集成（7 个文件，真实 PostgreSQL）= 192 个测试 |
+| CI | **GitHub Actions** | Postgres service container → migrate → seed → lint → typecheck → build → 单元测试（含覆盖率阈值）→ 集成测试（含覆盖率，独立 `_test` 数据库）→ Playwright E2E |
 | AI（可选） | **OpenAI SDK / DeepSeek** | 自然语言创建任务。未配置 `DEEPSEEK_API_KEY` 时自动隐藏 |
 
 ---
@@ -215,12 +215,13 @@ pnpm dev
 
 ## 测试策略
 
-**107 个测试**：29 个 Playwright E2E 测试（8 个 spec）基于真实 PostgreSQL 运行、零 Mock，另有 78 个 Vitest 单元测试（10 个文件）。
+**192 个测试**：29 个 Playwright E2E 测试（8 个 spec）基于真实 PostgreSQL 运行、零 Mock，另有 78 个 Vitest 单元测试（10 个文件）和 85 个 Vitest 集成测试（7 个文件），集成测试同样运行在真实 PostgreSQL 数据库上。
 
 ```bash
 pnpm test:e2e        # Playwright E2E（29 个测试，8 个 spec）
 pnpm test:unit       # Vitest 单元测试（78 个测试，10 个文件）
 pnpm test:coverage   # Vitest + 覆盖率报告
+pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（85 个测试，7 个文件；需先执行 `docker compose up -d`）
 ```
 
 | Spec 文件 | 测试数 | 覆盖内容 |
@@ -234,7 +235,29 @@ pnpm test:coverage   # Vitest + 覆盖率报告
 | `task-ui.spec.ts` | 2 | 通过 Server Actions 驱动浏览器完成任务全流程；更新无需刷新即可呈现（防范 Next 16.2 路由缓存缺陷） |
 | `workspace-ui.spec.ts` | 1 | 浏览器驱动的工作区、项目与成员流程 |
 
-CI 流水线：`Postgres service container` → `migrate` → `seed` → `lint` → `typecheck` → `build` → `单元测试 + 覆盖率阈值` → `Playwright E2E`
+### 集成测试
+
+`integration-tests/`（85 个测试，7 个文件）直接调用 `services/` 层，访问真实 PostgreSQL，不经过 HTTP 层。
+
+- **数据库守卫：** 测试使用专用数据库，其名称必须以 `_test` 结尾（优先取 `TEST_DATABASE_URL`，否则取 `DATABASE_URL` 并追加 `_test`）。测试套件会自动创建、迁移并清空该数据库。守卫会拒绝对名称不以 `_test` 结尾的数据库运行。
+- **`services/**` 覆盖率：** 语句 93.8%、分支 90.8%、函数 92.1%、行 95.7%。CI 强制执行覆盖率阈值。
+
+| 测试文件 | 测试数 | 覆盖内容 |
+|---|---|---|
+| `tenant-isolation.test.ts` | 28 | 基于成员关系的数据访问；非成员被拒绝（[ADR 0002](docs/adr/0002-membership-scoped-tenant-isolation-and-rbac.md)） |
+| `rbac.test.ts` | 24 | 基于角色的权限检查（[ADR 0002](docs/adr/0002-membership-scoped-tenant-isolation-and-rbac.md)） |
+| `task-concurrency.test.ts` | 4 | 确定性的状态竞争：有且仅有一个写入者成功，失败者收到 409，且恰好写入一条 ActivityLog（[ADR 0003](docs/adr/0003-optimistic-concurrency-for-task-status.md)） |
+| `session-cleanup.test.ts` | 7 | 认证变更中的过期 Session 清理（[ADR 0004](docs/adr/0004-expired-session-cleanup-in-auth-mutations.md)） |
+| `task-listing.test.ts` | 13 | 任务列表与筛选 |
+| `comments.test.ts` | 6 | 评论服务 |
+| `unique-constraint.test.ts` | 3 | 唯一约束冲突（P2002）映射为 409 |
+
+```bash
+docker compose up -d      # 需先启动 PostgreSQL
+pnpm test:integration   # 使用 TEST_DATABASE_URL，或 DATABASE_URL + "_test"
+```
+
+CI 流水线：`Postgres service container` → `migrate` → `seed` → `lint` → `typecheck` → `build` → `单元测试 + 覆盖率阈值` → `集成测试 + 覆盖率（独立 _test 数据库）` → `Playwright E2E`
 
 ---
 
@@ -263,6 +286,7 @@ remote-task-board/
 ├── schemas/                # Zod 输入校验 Schema
 ├── types/                  # 领域类型（DTO）+ API 响应类型
 ├── prisma/                 # Schema、迁移、种子数据
+├── integration-tests/      # 基于真实 PostgreSQL 的 Vitest 集成测试（services 层）
 └── tests/                  # Playwright E2E 测试
 ```
 

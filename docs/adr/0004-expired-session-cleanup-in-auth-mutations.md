@@ -3,6 +3,7 @@
 - Status: Accepted
 - Updated: 2026-12-14 — removed a stale note about an unused import in `lib/auth.ts`
 - Date: 2026-06-03
+- Verified by: [integration-tests/session-cleanup.test.ts](../../integration-tests/session-cleanup.test.ts) — expired-session cleanup on login and register
 
 ## Context
 
