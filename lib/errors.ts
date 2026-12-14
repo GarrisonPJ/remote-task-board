@@ -33,3 +33,12 @@ export class ConflictError extends AppError {
     super("CONFLICT", message, 409);
   }
 }
+
+export class RateLimitError extends AppError {
+  constructor(
+    public retryAfterSeconds: number,
+    details: { limit: number; window: "hour" | "day"; resetAt: string }
+  ) {
+    super("RATE_LIMITED", "Too many requests. Please try again later.", 429, details);
+  }
+}

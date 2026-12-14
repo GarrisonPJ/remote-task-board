@@ -8,12 +8,14 @@ import { revalidateApp } from "@/lib/revalidate-app";
 import { idSchema } from "@/schemas/common.schema";
 import {
   createTaskSchema,
+  createTasksSchema,
   updateTaskSchema,
   updateTaskStatusSchema,
   updateTaskPrioritySchema,
 } from "@/schemas/task.schema";
 import {
   createTask,
+  createTasks,
   updateTask,
   updateTaskStatus,
   deleteTask,
@@ -34,6 +36,18 @@ export async function createTaskAction(
     const task = await createTask(parsed, user.id);
     revalidateApp();
     return task;
+  });
+}
+
+export async function createTasksAction(
+  input: z.input<typeof createTasksSchema>
+): Promise<ActionResult<TaskDTO[]>> {
+  return runAction(async () => {
+    const user = await requireUser();
+    const parsed = createTasksSchema.parse(input);
+    const tasks = await createTasks(user.id, parsed.projectId, parsed.tasks);
+    revalidateApp();
+    return tasks;
   });
 }
 

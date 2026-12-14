@@ -21,6 +21,7 @@ import {
   canUpdateTaskStatus,
 } from "@/lib/constants";
 import type {
+  CreateTaskDraft,
   CreateTaskInput,
   UpdateTaskInput,
   UpdateTaskStatusInput,
@@ -232,50 +233,111 @@ export async function createTask(
     input,
     actorId,
     projectId: input.projectId,
-    authorize: ({ role }) => {
-      if (!canCreateTask(role)) throw new ForbiddenError();
-    },
+    authorize: authorizeCreate,
     execute: async () => {
       // Validate assignee is a member of the same workspace.
       if (input.assigneeId) {
         await validateAssigneeInWorkspace(input.projectId, input.assigneeId);
       }
 
-      return prisma.$transaction(async (tx) => {
-        // creatorId is injected from the authenticated actor, never from the client.
-        const task = await tx.task.create({
-          data: {
-            projectId: input.projectId,
-            title: input.title,
-            description: input.description,
-            priority: input.priority ?? "MEDIUM",
-            assigneeId: input.assigneeId ?? null,
-            dueDate: parseDueDateInput(input.dueDate) ?? null,
-            creatorId: actorId,
-            status: "TODO",
-          },
-          include: {
-            assignee: {
-              select: { id: true, name: true, email: true },
-            },
-          },
-        });
-
-        await tx.activityLog.create({
-          data: {
-            taskId: task.id,
-            projectId: input.projectId,
-            actorId,
-            action: "CREATED",
-            toStatus: "TODO",
-            details: JSON.stringify({ title: task.title }),
-          },
-        });
-
-        return toTaskDTO(task);
-      });
+      return prisma.$transaction((tx) =>
+        insertTaskWithActivity(tx, input.projectId, actorId, {
+          title: input.title,
+          description: input.description,
+          priority: input.priority,
+          assigneeId: input.assigneeId,
+          dueDate: input.dueDate,
+        })
+      );
     },
   });
+}
+
+/** Rules shared by createTask and the batch path: 404 for non-members, 403 without create permission. */
+function authorizeCreate({ role }: ProjectContext): void {
+  if (!canCreateTask(role)) throw new ForbiddenError();
+}
+
+/** Throws NotFoundError (non-member / missing project) or ForbiddenError (cannot create tasks). */
+export async function assertCanCreateTask(
+  userId: string,
+  projectId: string
+): Promise<void> {
+  await executeProjectMutation({
+    input: undefined,
+    actorId: userId,
+    projectId,
+    authorize: authorizeCreate,
+    execute: async () => undefined,
+  });
+}
+
+/** Creates 1..8 tasks in ONE transaction after ONE authorization check; one ActivityLog row per task. */
+export async function createTasks(
+  userId: string,
+  projectId: string,
+  drafts: CreateTaskDraft[]
+): Promise<TaskDTO[]> {
+  if (drafts.length < 1 || drafts.length > 8) {
+    throw new AppError("VALIDATION_ERROR", "Between 1 and 8 tasks are required.", 400);
+  }
+  return executeProjectMutation({
+    input: drafts,
+    actorId: userId,
+    projectId,
+    authorize: authorizeCreate,
+    execute: () =>
+      prisma.$transaction(async (tx) => {
+        const created: TaskDTO[] = [];
+        // Sequential on purpose: keeps creation order stable and one tx connection.
+        for (const draft of drafts) {
+          created.push(await insertTaskWithActivity(tx, projectId, userId, draft));
+        }
+        return created;
+      }),
+  });
+}
+
+type NewTaskFields = Pick<CreateTaskInput, "title"> &
+  Partial<Pick<CreateTaskInput, "description" | "priority" | "assigneeId" | "dueDate">>;
+
+/** Inserts one task (creatorId from the actor) plus its CREATED ActivityLog row inside `tx`. */
+async function insertTaskWithActivity(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  actorId: string,
+  fields: NewTaskFields
+): Promise<TaskDTO> {
+  const task = await tx.task.create({
+    data: {
+      projectId,
+      title: fields.title,
+      description: fields.description,
+      priority: fields.priority ?? "MEDIUM",
+      assigneeId: fields.assigneeId ?? null,
+      dueDate: parseDueDateInput(fields.dueDate) ?? null,
+      creatorId: actorId,
+      status: "TODO",
+    },
+    include: {
+      assignee: {
+        select: { id: true, name: true, email: true },
+      },
+    },
+  });
+
+  await tx.activityLog.create({
+    data: {
+      taskId: task.id,
+      projectId,
+      actorId,
+      action: "CREATED",
+      toStatus: "TODO",
+      details: JSON.stringify({ title: task.title }),
+    },
+  });
+
+  return toTaskDTO(task);
 }
 
 // ============================================================

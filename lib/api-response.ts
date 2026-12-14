@@ -6,7 +6,7 @@ export function ok<T>(data: T, status = 200) {
 }
 
 export function fail(error: unknown) {
-  const { status, code, message, details } = mapError(error);
+  const { status, code, message, details, headers } = mapError(error);
 
   if (status === 500) {
     console.error("Unhandled error:", error);
@@ -14,6 +14,6 @@ export function fail(error: unknown) {
 
   return NextResponse.json(
     { success: false, error: { code, message, details } },
-    { status }
+    { status, headers }
   );
 }

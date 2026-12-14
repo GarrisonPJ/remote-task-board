@@ -17,6 +17,7 @@ model User {
   activityLogs ActivityLog[]
   comments     Comment[]
   sessions     Session[]
+  aiUsages     AiUsage[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -67,6 +68,7 @@ model Project {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   tasks     Task[]
   activityLogs ActivityLog[]
+  aiUsages     AiUsage[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -129,6 +131,34 @@ model Comment {
   user User @relation(fields: [userId], references: [id])
 
   @@index([taskId, createdAt])
+}
+
+/// One row per admitted AI request (metadata only, never prompt text). Drives the per-user quota.
+model AiUsage {
+  id           String        @id @default(cuid())
+  userId       String
+  projectId    String?
+  feature      String
+  model        String
+  status       AiUsageStatus @default(PENDING)
+  inputTokens  Int?
+  outputTokens Int?
+  latencyMs    Int?
+  errorCode    String?
+  createdAt    DateTime      @default(now())
+  completedAt  DateTime?
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+}
+
+enum AiUsageStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  ABORTED
 }
 
 enum WorkspaceRole {

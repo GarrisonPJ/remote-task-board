@@ -26,6 +26,19 @@ export const createTaskSchema = z.object({
   dueDate: dueDateSchema.nullable().optional(),
 });
 
+/** One task proposed for batch creation: the user-editable subset of createTaskSchema (no re-stated rules). */
+export const taskDraftSchema = createTaskSchema.pick({
+  title: true,
+  description: true,
+  priority: true,
+  dueDate: true,
+});
+
+export const createTasksSchema = z.object({
+  projectId: createTaskSchema.shape.projectId,
+  tasks: z.array(taskDraftSchema).min(1).max(8),
+});
+
 export const updateTaskSchema = z.object({
   title: z.string().min(1).max(120).optional(),
   description: z.string().max(2000).nullable().optional(),
@@ -57,6 +70,8 @@ export const listTasksQuerySchema = z.object({
 });
 
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
+export type CreateTaskDraft = z.infer<typeof taskDraftSchema>;
+export type CreateTasksInput = z.infer<typeof createTasksSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
 export type UpdateTaskPriorityInput = z.infer<typeof updateTaskPrioritySchema>;
 export type UpdateTaskStatusInput = z.infer<typeof updateTaskStatusSchema>;

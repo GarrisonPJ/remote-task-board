@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { mapError } from "@/lib/error-mapping";
-import { AppError, ConflictError } from "@/lib/errors";
+import { AppError, ConflictError, RateLimitError } from "@/lib/errors";
 
 function prismaError(code: string) {
   return new Prisma.PrismaClientKnownRequestError("boom", {
@@ -19,6 +19,17 @@ describe("mapError", () => {
       message: "msg",
       details: { a: 1 },
     });
+  });
+
+  it("maps RateLimitError to 429 with Retry-After", () => {
+    const details = { limit: 5, window: "hour" as const, resetAt: "2026-01-01T00:00:00.000Z" };
+    expect(mapError(new RateLimitError(42, details))).toMatchObject({
+      status: 429,
+      code: "RATE_LIMITED",
+      details,
+      headers: { "Retry-After": "42" },
+    });
+    expect(mapError(new ConflictError()).headers).toBeUndefined();
   });
 
   it("maps ConflictError to 409", () => {

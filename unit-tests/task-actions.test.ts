@@ -3,6 +3,7 @@ import { UnauthorizedError } from "@/lib/errors";
 
 const requireUser = vi.fn();
 const createTask = vi.fn();
+const createTasks = vi.fn();
 const updateTask = vi.fn();
 const updateTaskStatus = vi.fn();
 const deleteTask = vi.fn();
@@ -17,6 +18,7 @@ vi.mock("@/lib/auth", () => ({ requireUser: () => requireUser() }));
 vi.mock("@/lib/revalidate-app", () => ({ revalidateApp: () => revalidateApp() }));
 vi.mock("@/services/task.service", () => ({
   createTask: (...a: unknown[]) => createTask(...a),
+  createTasks: (...a: unknown[]) => createTasks(...a),
   updateTask: (...a: unknown[]) => updateTask(...a),
   updateTaskStatus: (...a: unknown[]) => updateTaskStatus(...a),
   deleteTask: (...a: unknown[]) => deleteTask(...a),
@@ -29,6 +31,7 @@ vi.mock("@/services/comment.service", () => ({
 
 import {
   createTaskAction,
+  createTasksAction,
   updateTaskAction,
   updateTaskStatusAction,
   updateTaskPriorityAction,
@@ -140,5 +143,45 @@ describe("task actions", () => {
     const r = await updateTaskStatusAction("t1", { status: "DONE" });
     spy.mockRestore();
     expect(r).toMatchObject({ ok: false, error: { code: "INTERNAL_SERVER_ERROR" } });
+  });
+});
+
+describe("createTasksAction", () => {
+  const draft = { title: "T" };
+  const nine = Array.from({ length: 9 }, (_, i) => ({ title: `t${i}` }));
+
+  it("rejects unauthenticated callers", async () => {
+    requireUser.mockRejectedValue(new UnauthorizedError());
+    const r = await createTasksAction({ projectId: "p", tasks: [draft] });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.code).toBe("UNAUTHORIZED");
+    expect(createTasks).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["empty projectId", { projectId: "", tasks: [draft] }],
+    ["0 tasks", { projectId: "p", tasks: [] }],
+    ["9 tasks", { projectId: "p", tasks: nine }],
+    ["title > 120", { projectId: "p", tasks: [{ title: "x".repeat(121) }] }],
+    ["empty title", { projectId: "p", tasks: [{ title: "" }] }],
+  ])("returns VALIDATION_ERROR for %s", async (_n, input) => {
+    const r = await createTasksAction(input as never);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.code).toBe("VALIDATION_ERROR");
+    expect(createTasks).not.toHaveBeenCalled();
+    expect(revalidateApp).not.toHaveBeenCalled();
+  });
+
+  it("uses the session user, strips unknown fields, and revalidates", async () => {
+    createTasks.mockResolvedValue([{ id: "a" }]);
+    const r = await createTasksAction({
+      projectId: "p1",
+      tasks: [{ title: "T", creatorId: "attacker", assigneeId: "x" } as never],
+    });
+    expect(r).toEqual({ ok: true, data: [{ id: "a" }] });
+    expect(createTasks).toHaveBeenCalledWith("user-from-session", "p1", [
+      { title: "T", priority: "MEDIUM" },
+    ]);
+    expect(revalidateApp).toHaveBeenCalledTimes(1);
   });
 });

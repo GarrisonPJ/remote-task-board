@@ -1,16 +1,28 @@
 import { Prisma } from "@prisma/client";
 import { ZodError } from "zod";
-import { AppError } from "./errors";
+import { AppError, RateLimitError } from "./errors";
 
 export type MappedError = {
   status: number;
   code: string;
   message: string;
   details?: unknown;
+  /** Extra HTTP response headers (e.g. Retry-After). */
+  headers?: Record<string, string>;
 };
 
 /** Pure conversion of any thrown value into an HTTP-shaped error description. */
 export function mapError(error: unknown): MappedError {
+  if (error instanceof RateLimitError) {
+    return {
+      status: error.statusCode,
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      headers: { "Retry-After": String(error.retryAfterSeconds) },
+    };
+  }
+
   if (error instanceof AppError) {
     return {
       status: error.statusCode,
