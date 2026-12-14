@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, uniqueEmail } from "./fixtures";
+import type { Page } from "@playwright/test";
 
 /** Records (in the browser) whether an error/not-found UI is ever rendered, even briefly. */
 async function watchForErrorFlash(page: Page) {
@@ -23,8 +24,8 @@ async function expectNoErrorFlash(page: Page) {
  * (create / status / priority / comment / edit / delete, URL-driven filters).
  * Uses a fresh user so it never shares state with the seeded accounts.
  */
-test("task lifecycle through the UI (Server Actions)", async ({ page }) => {
-  const email = `ui-${Date.now()}@example.com`;
+test("task lifecycle through the UI (Server Actions)", async ({ page }, testInfo) => {
+  const email = uniqueEmail("ui", testInfo.workerIndex);
   const reg = await page.request.post("/api/auth/register", {
     data: { name: "UI Tester", email, password: "password123" },
   });
@@ -91,8 +92,8 @@ test("task lifecycle through the UI (Server Actions)", async ({ page }) => {
   await expect(page.getByText("Renamed by action")).toHaveCount(0);
 });
 
-test("tasks page filters are URL-driven and the search input re-syncs", async ({ page }) => {
-  const email = `flt-${Date.now()}@example.com`;
+test("tasks page filters are URL-driven and the search input re-syncs", async ({ page }, testInfo) => {
+  const email = uniqueEmail("flt", testInfo.workerIndex);
   await page.request.post("/api/auth/register", {
     data: { name: "Filter Tester", email, password: "password123" },
   });

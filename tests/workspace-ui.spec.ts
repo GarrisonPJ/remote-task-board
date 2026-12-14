@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, uniqueEmail } from "./fixtures";
+import type { Page } from "@playwright/test";
 
 /** Records (in the browser) whether an error/not-found UI is ever rendered, even briefly. */
 async function watchForErrorFlash(page: Page) {
@@ -23,10 +24,9 @@ async function expectNoErrorFlash(page: Page) {
  * Everything runs in a dedicated workspace owned by a fresh user, and every
  * assertion is made WITHOUT reloading the page (revalidated server props).
  */
-test("workspace, project and member management through the UI", async ({ page, request }) => {
-  const stamp = Date.now();
-  const ownerEmail = `ws-owner-${stamp}@example.com`;
-  const guestEmail = `ws-guest-${stamp}@example.com`;
+test("workspace, project and member management through the UI", async ({ page, request }, testInfo) => {
+  const ownerEmail = uniqueEmail("ws-owner", testInfo.workerIndex);
+  const guestEmail = uniqueEmail("ws-guest", testInfo.workerIndex);
 
   // Guest account (separate cookie jar) so the owner can add it by email.
   const guestReg = await request.post("/api/auth/register", {

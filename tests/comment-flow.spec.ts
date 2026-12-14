@@ -1,28 +1,12 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 
 test.describe("Comment flow", () => {
-  test("user can create and view comments on a task", async ({ request }) => {
-    // login with seed account
-    const loginRes = await request.post("/api/auth/login", {
-      data: { email: "alice@test.com", password: "password123" },
-    });
-    expect(loginRes.status()).toBe(200);
-
-    // get workspace + project
-    const wsRes = await request.get("/api/workspaces");
-    const wsBody = await wsRes.json();
-    const wsId = wsBody.data[0].id;
-
-    const projRes = await request.get(`/api/projects?workspaceId=${wsId}`);
-    const projBody = await projRes.json();
-    const projId = projBody.data[0].id;
+  test("user can create and view comments on a task", async ({ ownerWorkspace, createTask }) => {
+    const { user, projectId } = ownerWorkspace;
+    const request = user.request;
 
     // create a task
-    const taskRes = await request.post("/api/tasks", {
-      data: { projectId: projId, title: "Comment test task" },
-    });
-    expect(taskRes.status()).toBe(201);
-    const taskId = (await taskRes.json()).data.id;
+    const taskId = await createTask(request, projectId, "Comment test task");
 
     // add two comments
     const comment1Res = await request.post(`/api/tasks/${taskId}/comments`, {
@@ -44,24 +28,11 @@ test.describe("Comment flow", () => {
     expect(contents).toContain("Second comment");
   });
 
-  test("empty comment content is rejected", async ({ request }) => {
-    const loginRes = await request.post("/api/auth/login", {
-      data: { email: "alice@test.com", password: "password123" },
-    });
-    expect(loginRes.status()).toBe(200);
+  test("empty comment content is rejected", async ({ ownerWorkspace, createTask }) => {
+    const { user, projectId } = ownerWorkspace;
+    const taskId = await createTask(user.request, projectId, "Empty comment test");
 
-    const wsRes = await request.get("/api/workspaces");
-    const wsId = (await wsRes.json()).data[0].id;
-    const projRes = await request.get(`/api/projects?workspaceId=${wsId}`);
-    const projId = (await projRes.json()).data[0].id;
-
-    const taskRes = await request.post("/api/tasks", {
-      data: { projectId: projId, title: "Empty comment test" },
-    });
-    expect(taskRes.status()).toBe(201);
-    const taskId = (await taskRes.json()).data.id;
-
-    const res = await request.post(`/api/tasks/${taskId}/comments`, {
+    const res = await user.request.post(`/api/tasks/${taskId}/comments`, {
       data: { content: "" },
     });
     expect(res.status()).toBe(400);

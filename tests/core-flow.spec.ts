@@ -1,7 +1,7 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, loginViaUi, uniqueEmail } from "./fixtures";
 
-test("user can register and be redirected to dashboard", async ({ page }) => {
-  const email = `test-${Date.now()}@example.com`;
+test("user can register and be redirected to dashboard", async ({ page }, testInfo) => {
+  const email = uniqueEmail("test", testInfo.workerIndex);
 
   await page.goto("/register");
   await page.getByLabel("Name").fill("Test User");
@@ -23,9 +23,9 @@ test("user can login with seed account", async ({ page }) => {
   await expect(page.getByText("Welcome back, Alice (Owner WS1)", { exact: true })).toBeVisible();
 });
 
-test("full creation flow: workspace → project → task", async ({ page }) => {
+test("full creation flow: workspace → project → task", async ({ page }, testInfo) => {
   // register a fresh user
-  const email = `flow-${Date.now()}@example.com`;
+  const email = uniqueEmail("flow", testInfo.workerIndex);
   await page.goto("/register");
   await page.getByLabel("Name").fill("Flow Tester");
   await page.getByLabel("Email").fill(email);
@@ -64,29 +64,12 @@ test("full creation flow: workspace → project → task", async ({ page }) => {
   expect(listBody.data.items.length).toBeGreaterThanOrEqual(1);
 });
 
-test("user can change task status", async ({ page }) => {
-  // login with seed account
-  await page.goto("/login");
-  await page.getByLabel("Email").fill("alice@test.com");
-  await page.getByLabel("Password").fill("password123");
-  await page.getByRole("button", { name: "Login" }).click();
-  await expect(page).toHaveURL(/dashboard/);
-
-  // fetch workspace and project
-  const wsRes = await page.request.get("/api/workspaces");
-  const wsBody = await wsRes.json();
-  const wsId = wsBody.data[0].id;
-
-  const projRes = await page.request.get(`/api/projects?workspaceId=${wsId}`);
-  const projBody = await projRes.json();
-  const projId = projBody.data[0].id;
+test("user can change task status", async ({ page, ownerWorkspace, createTask }) => {
+  // login through the UI as a fresh user who owns its own workspace + project
+  await loginViaUi(page, ownerWorkspace.user.email);
 
   // create a task (TODO), then change status
-  const createRes = await page.request.post("/api/tasks", {
-    data: { projectId: projId, title: "Status test" },
-  });
-  expect(createRes.status()).toBe(201);
-  const taskId = (await createRes.json()).data.id;
+  const taskId = await createTask(page.request, ownerWorkspace.projectId, "Status test");
 
   const res = await page.request.patch(`/api/tasks/${taskId}/status`, {
     data: { status: "IN_PROGRESS" },
@@ -96,13 +79,10 @@ test("user can change task status", async ({ page }) => {
   expect(body.data.status).toBe("IN_PROGRESS");
 });
 
-test("user can logout and is redirected to login", async ({ page }) => {
-  // login with seed account
-  await page.goto("/login");
-  await page.getByLabel("Email").fill("alice@test.com");
-  await page.getByLabel("Password").fill("password123");
-  await page.getByRole("button", { name: "Login" }).click();
-  await expect(page).toHaveURL(/dashboard/);
+test("user can logout and is redirected to login", async ({ page, createUser }) => {
+  // login with a fresh account
+  const user = await createUser("logout");
+  await loginViaUi(page, user.email);
 
   // click logout button in sidebar
   await page.getByRole("button", { name: "Logout" }).click();
@@ -115,25 +95,12 @@ test("user can logout and is redirected to login", async ({ page }) => {
   await expect(page).toHaveURL(/login/);
 });
 
-test("task with empty title is rejected", async ({ request }) => {
-  // login first to get a session
-  const loginRes = await request.post("/api/auth/login", {
-    data: { email: "alice@test.com", password: "password123" },
-  });
-  expect(loginRes.status()).toBe(200);
-
-  // find a project ID
-  const wsRes = await request.get("/api/workspaces");
-  const wsBody = await wsRes.json();
-  const wsId = wsBody.data[0].id;
-
-  const projRes = await request.get(`/api/projects?workspaceId=${wsId}`);
-  const projBody = await projRes.json();
-  const projId = projBody.data[0].id;
+test("task with empty title is rejected", async ({ ownerWorkspace }) => {
+  const { user, projectId } = ownerWorkspace;
 
   // empty title should be rejected
-  const res = await request.post("/api/tasks", {
-    data: { projectId: projId, title: "" },
+  const res = await user.request.post("/api/tasks", {
+    data: { projectId, title: "" },
   });
   expect(res.status()).toBe(400);
 });

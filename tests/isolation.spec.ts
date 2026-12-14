@@ -1,13 +1,13 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, uniqueEmail } from "./fixtures";
 
-test("user A cannot see user B's workspace", async ({ browser }) => {
+test("user A cannot see user B's workspace", async ({ browser }, testInfo) => {
   const ctxA = await browser.newContext();
   const ctxB = await browser.newContext();
   const reqA = ctxA.request;
   const reqB = ctxB.request;
 
   // register user A
-  const emailA = `iso-a-${Date.now()}@example.com`;
+  const emailA = uniqueEmail("iso-a", testInfo.workerIndex);
   await reqA.post("/api/auth/register", {
     data: { name: "Isolation A", email: emailA, password: "password123" },
   });
@@ -22,7 +22,7 @@ test("user A cannot see user B's workspace", async ({ browser }) => {
   expect(wsA.status()).toBe(201);
 
   // register user B
-  const emailB = `iso-b-${Date.now()}@example.com`;
+  const emailB = uniqueEmail("iso-b", testInfo.workerIndex);
   await reqB.post("/api/auth/register", {
     data: { name: "Isolation B", email: emailB, password: "password123" },
   });

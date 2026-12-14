@@ -1,27 +1,12 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 
 const FLOW = ["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"] as const;
 
-test("task can flow through all valid statuses", async ({ request }) => {
-  // login
-  const loginRes = await request.post("/api/auth/login", {
-    data: { email: "alice@test.com", password: "password123" },
-  });
-  expect(loginRes.status()).toBe(200);
+test("task can flow through all valid statuses", async ({ ownerWorkspace, createTask }) => {
+  const { user, projectId } = ownerWorkspace;
+  const request = user.request;
 
-  // find project
-  const wsRes = await request.get("/api/workspaces");
-  const wsId = wsRes.ok() ? (await wsRes.json()).data[0].id : null;
-
-  const projRes = await request.get(`/api/projects?workspaceId=${wsId}`);
-  const projId = projRes.ok() ? (await projRes.json()).data[0].id : null;
-
-  // create task
-  const taskRes = await request.post("/api/tasks", {
-    data: { projectId: projId, title: "Status flow test" },
-  });
-  expect(taskRes.status()).toBe(201);
-  const taskId = (await taskRes.json()).data.id;
+  const taskId = await createTask(request, projectId, "Status flow test");
 
   // step through valid transitions
   for (const status of FLOW.slice(1)) {
@@ -34,24 +19,12 @@ test("task can flow through all valid statuses", async ({ request }) => {
   }
 });
 
-test("cannot transition DONE directly to TODO", async ({ request }) => {
-  const loginRes = await request.post("/api/auth/login", {
-    data: { email: "alice@test.com", password: "password123" },
-  });
-  expect(loginRes.status()).toBe(200);
-
-  // find project
-  const wsRes = await request.get("/api/workspaces");
-  const wsId = wsRes.ok() ? (await wsRes.json()).data[0].id : null;
-  const projRes = await request.get(`/api/projects?workspaceId=${wsId}`);
-  const projId = projRes.ok() ? (await projRes.json()).data[0].id : null;
+test("cannot transition DONE directly to TODO", async ({ ownerWorkspace, createTask }) => {
+  const { user, projectId } = ownerWorkspace;
+  const request = user.request;
 
   // create task and advance to DONE
-  const taskRes = await request.post("/api/tasks", {
-    data: { projectId: projId, title: "Illegal transition test" },
-  });
-  expect(taskRes.status()).toBe(201);
-  const taskId = (await taskRes.json()).data.id;
+  const taskId = await createTask(request, projectId, "Illegal transition test");
 
   await request.patch(`/api/tasks/${taskId}/status`, {
     data: { status: "IN_PROGRESS" },
@@ -73,24 +46,11 @@ test("cannot transition DONE directly to TODO", async ({ request }) => {
   expect(body.error.code).toBe("INVALID_TRANSITION");
 });
 
-test("canceled task can be reopened", async ({ request }) => {
-  const loginRes = await request.post("/api/auth/login", {
-    data: { email: "alice@test.com", password: "password123" },
-  });
-  expect(loginRes.status()).toBe(200);
+test("canceled task can be reopened", async ({ ownerWorkspace, createTask }) => {
+  const { user, projectId } = ownerWorkspace;
+  const request = user.request;
 
-  // find project
-  const wsRes = await request.get("/api/workspaces");
-  const wsId = wsRes.ok() ? (await wsRes.json()).data[0].id : null;
-  const projRes = await request.get(`/api/projects?workspaceId=${wsId}`);
-  const projId = projRes.ok() ? (await projRes.json()).data[0].id : null;
-
-  // create task
-  const taskRes = await request.post("/api/tasks", {
-    data: { projectId: projId, title: "Cancel and reopen" },
-  });
-  expect(taskRes.status()).toBe(201);
-  const taskId = (await taskRes.json()).data.id;
+  const taskId = await createTask(request, projectId, "Cancel and reopen");
 
   // TODO → CANCELED
   const cancelRes = await request.patch(`/api/tasks/${taskId}/status`, {

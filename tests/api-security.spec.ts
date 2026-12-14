@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, uniqueEmail } from "./fixtures";
 
 test.describe("Authorization", () => {
   const PROTECTED_ENDPOINTS: { url: string; method: string }[] = [
@@ -17,14 +17,14 @@ test.describe("Authorization", () => {
     }
   });
 
-  test("non-member gets 404 on workspace-scoped resource", async ({ browser }) => {
+  test("non-member gets 404 on workspace-scoped resource", async ({ browser }, testInfo) => {
     const ctxA = await browser.newContext();
     const ctxB = await browser.newContext();
     const reqA = ctxA.request;
     const reqB = ctxB.request;
 
     // User A registers and creates a workspace
-    const emailA = `user-a-${Date.now()}@example.com`;
+    const emailA = uniqueEmail("user-a", testInfo.workerIndex);
     const regA = await reqA.post("/api/auth/register", {
       data: { name: "User A", email: emailA, password: "password123" },
     });
@@ -42,7 +42,7 @@ test.describe("Authorization", () => {
     const wsId = (await wsRes.json()).data.id;
 
     // User B registers (independent user, no access to A's workspace)
-    const emailB = `user-b-${Date.now()}@example.com`;
+    const emailB = uniqueEmail("user-b", testInfo.workerIndex);
     const regB = await reqB.post("/api/auth/register", {
       data: { name: "User B", email: emailB, password: "password123" },
     });
@@ -64,66 +64,29 @@ test.describe("Authorization", () => {
     await ctxB.close();
   });
 
-  test("member cannot delete another user's task", async ({ browser, request }) => {
-    // alice (OWNER) logs in via shared request fixture
-    const loginAlice = await request.post("/api/auth/login", {
-      data: { email: "alice@test.com", password: "password123" },
-    });
-    expect(loginAlice.status()).toBe(200);
+  test("member cannot delete another user's task", async ({ createUser, ownerWorkspace, createTask }) => {
+    // owner creates a task in their own workspace
+    const taskId = await createTask(ownerWorkspace.user.request, ownerWorkspace.projectId, "Task to protect");
 
-    // Get seed workspace and project
-    const wsRes = await request.get("/api/workspaces");
-    const wsBody = await wsRes.json();
-    const wsId = wsBody.data[0].id;
+    // bob (MEMBER) is added to the workspace
+    const bob = await createUser("bob");
+    const addRes = await ownerWorkspace.user.request.post(
+      `/api/workspaces/${ownerWorkspace.workspaceId}/members`,
+      { data: { email: bob.email, role: "MEMBER" } },
+    );
+    expect(addRes.status()).toBe(201);
 
-    const projRes = await request.get(`/api/projects?workspaceId=${wsId}`);
-    const projBody = await projRes.json();
-    const projId = projBody.data[0].id;
-
-    // alice creates a task
-    const taskRes = await request.post("/api/tasks", {
-      data: { projectId: projId, title: "Task to protect" },
-    });
-    expect(taskRes.status()).toBe(201);
-    const taskId = (await taskRes.json()).data.id;
-
-    // bob (MEMBER) logs in via isolated context
-    const bobCtx = await browser.newContext();
-    const bobReq = bobCtx.request;
-
-    const loginBob = await bobReq.post("/api/auth/login", {
-      data: { email: "bob@test.com", password: "password123" },
-    });
-    expect(loginBob.status()).toBe(200);
-
-    // bob tries to delete alice's task — should be forbidden
-    const deleteRes = await bobReq.delete(`/api/tasks/${taskId}`);
+    // bob tries to delete the owner's task — should be forbidden
+    const deleteRes = await bob.request.delete(`/api/tasks/${taskId}`);
     expect(deleteRes.status()).toBe(403);
-
-    await bobCtx.close();
   });
 });
 
 test.describe("Input Validation", () => {
-  test("empty task title returns 400", async ({ request }) => {
-    // alice logs in
-    const loginRes = await request.post("/api/auth/login", {
-      data: { email: "alice@test.com", password: "password123" },
-    });
-    expect(loginRes.status()).toBe(200);
-
-    // Get workspace and project from seed data
-    const wsRes = await request.get("/api/workspaces");
-    const wsBody = await wsRes.json();
-    const wsId = wsBody.data[0].id;
-
-    const projRes = await request.get(`/api/projects?workspaceId=${wsId}`);
-    const projBody = await projRes.json();
-    const projId = projBody.data[0].id;
-
+  test("empty task title returns 400", async ({ ownerWorkspace }) => {
     // POST with empty title should fail validation
-    const res = await request.post("/api/tasks", {
-      data: { projectId: projId, title: "" },
+    const res = await ownerWorkspace.user.request.post("/api/tasks", {
+      data: { projectId: ownerWorkspace.projectId, title: "" },
     });
     expect(res.status()).toBe(400);
 
@@ -131,31 +94,12 @@ test.describe("Input Validation", () => {
     expect(body.error.code).toBe("VALIDATION_ERROR");
   });
 
-  test("invalid task status returns 400", async ({ request }) => {
-    // alice logs in
-    const loginRes = await request.post("/api/auth/login", {
-      data: { email: "alice@test.com", password: "password123" },
-    });
-    expect(loginRes.status()).toBe(200);
-
-    // Get workspace and project from seed data
-    const wsRes = await request.get("/api/workspaces");
-    const wsBody = await wsRes.json();
-    const wsId = wsBody.data[0].id;
-
-    const projRes = await request.get(`/api/projects?workspaceId=${wsId}`);
-    const projBody = await projRes.json();
-    const projId = projBody.data[0].id;
-
-    // Create a valid task first
-    const taskRes = await request.post("/api/tasks", {
-      data: { projectId: projId, title: "Valid task" },
-    });
-    expect(taskRes.status()).toBe(201);
-    const taskId = (await taskRes.json()).data.id;
+  test("invalid task status returns 400", async ({ ownerWorkspace, createTask }) => {
+    const { user, projectId } = ownerWorkspace;
+    const taskId = await createTask(user.request, projectId, "Valid task");
 
     // PATCH with invalid status enum value
-    const res = await request.patch(`/api/tasks/${taskId}/status`, {
+    const res = await user.request.patch(`/api/tasks/${taskId}/status`, {
       data: { status: "INVALID_STATUS" },
     });
     expect(res.status()).toBe(400);
