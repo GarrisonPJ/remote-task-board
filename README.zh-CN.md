@@ -41,6 +41,7 @@
 
 每项决策都以 ADR 记录了背景、备选方案和已知局限。
 
+- **带个人访问令牌的 MCP 服务**：`/api/mcp` 只接受哈希存储、会过期、可撤销的 Bearer 令牌（默认只读）；工具复用服务层，隔离与角色规则不变，且没有删除类工具。[ADR 0008](docs/adr/0008-mcp-server.md)
 - **AI 草稿在人工确认前都不可信**：模型输出经两次 schema 校验，授权先于按用户计数的 Postgres 配额（并发下精确），用户确认前不会创建任何任务。[ADR 0007](docs/adr/0007-ai-task-drafting.md)
 - **Server Components 读、Server Actions 写**：统一的读取路径与带校验的写入流水线；REST 保留为公开 API。[ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)
 - **统一错误契约**：一个 `mapError` 将 Zod、Prisma 与领域错误映射为 REST 与 Server Actions 共用的错误码。[ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)
@@ -96,6 +97,8 @@
 
 ```mermaid
 graph TB
+    MC["🤖 MCP 客户端<br/>（如 Claude Code）"]
+
     subgraph Client["🖥️ 客户端"]
         RSC["Server Components<br/>(全部页面读取，URL 驱动筛选)"]
         CC["客户端组件<br/>(表单、useOptimistic)"]
@@ -104,6 +107,7 @@ graph TB
     subgraph API["🔌 适配层"]
         SA["Server Actions<br/>requireUser → Zod → 服务 → revalidate"]
         RH["Route Handlers（公开 REST API）<br/>requireUser → Zod → 服务"]
+        MCP["POST /api/mcp<br/>Bearer rtb_… 令牌 → MCP 工具"]
         DT["POST /api/ai/draft-tasks<br/>流式 AI 草稿"]
         EM["mapError<br/>共享错误契约"]
     end
@@ -117,7 +121,7 @@ graph TB
     end
 
     subgraph DB["🗄️ 数据层"]
-        PG[("PostgreSQL 16<br/>9 张表 · 4 个枚举<br/>级联删除")]
+        PG[("PostgreSQL 16<br/>10 张表 · 5 个枚举<br/>级联删除")]
         Prisma["Prisma 7<br/>关系过滤 · DTO 映射"]
     end
 
@@ -133,6 +137,10 @@ graph TB
     RH --> TS
     RH --> PS
     CC --> DT
+    MC --> MCP
+    MCP --> AS
+    MCP --> TS
+    MCP --> PS
     DT --> AIS
     AIS --> TS
     AIS --> MD
@@ -151,6 +159,7 @@ graph TB
 | **数据隔离** | 多租户隔离通过 Prisma 关系过滤实现：`Task → Project → Workspace → WorkspaceMember(where userId = actorId)`。查询本身就是隔离边界，无需中间件拦截。 |
 | **RBAC 权限** | 三级角色：OWNER（完全控制）、MEMBER（仅自己的任务）、VIEWER（只读）。权限函数在 `lib/constants.ts` 中统一定义，服务端与客户端共享，确保 UI 守卫一致性。 |
 | **服务端读、Server Actions 写** | 页面均为直接调用服务层的 Server Components，筛选与分页由 URL 驱动。UI 写操作为 Server Actions（`requireUser` → Zod → 服务 → `revalidateApp()`）；REST Route Handlers 保留为公开 API，两者共用同一个错误映射。 |
+| **MCP 访问** | `POST /api/mcp`（无状态 Streamable HTTP）只接受 `Authorization: Bearer rtb_…` 个人访问令牌（哈希存储、必须设置有效期、可撤销、默认只读）。有效权限 = 令牌权限 ∩ 工作区角色。没有删除类工具。见 [ADR 0008](docs/adr/0008-mcp-server.md)。 |
 | **自定义认证** | bcryptjs（12 轮哈希）+ httpOnly Cookie + Session 表。无 JWT，无第三方认证服务。登出即删 Session 记录，即时生效。 |
 
 > 领域术语与范围：[`CONTEXT.md`](CONTEXT.md) · [ADR 索引](docs/adr/)
@@ -169,7 +178,8 @@ graph TB
 | UI | **Tailwind CSS v4** + **shadcn/ui** + **@base-ui/react** | CSS 变量设计令牌。完整暗色模式。尊重 `prefers-reduced-motion` |
 | 客户端状态 | 无（不使用客户端缓存库） | 服务端状态在服务端读取；筛选条件在 URL 中；状态/优先级控件使用 `useOptimistic` |
 | 校验 | **Zod v4** | 每个 Route Handler 与 Server Action 均做服务端输入校验。Schema 与 TypeScript 类型推导共享 |
-| 测试 | **Playwright** + **Vitest** | 32 个 E2E（9 个 spec）+ 126 个单元（14 个文件）+ 113 个集成（11 个文件，真实 PostgreSQL）= 271 个测试 |
+| 测试 | **Playwright** + **Vitest** | 33 个 E2E（10 个 spec）+ 134 个单元（15 个文件）+ 139 个集成（14 个文件，真实 PostgreSQL）= 306 个测试 |
+| MCP | **@modelcontextprotocol/sdk**（1.32） | 在 `/api/mcp` 提供远程 MCP 服务，使用 SDK 的 web 标准 Streamable HTTP 传输，无状态，JSON 响应 |
 | CI | **GitHub Actions** | Postgres service container → migrate → seed → lint → typecheck → build → 单元测试（含覆盖率阈值）→ 集成测试（含覆盖率，独立 `_test` 数据库）→ Playwright E2E |
 | AI（可选） | **Vercel AI SDK 7** + **DeepSeek**（可 mock） | 由自由文本流式生成 1–8 个任务草稿供用户审阅。未配置 `DEEPSEEK_API_KEY` 且未设置 `AI_PROVIDER=mock` 时自动隐藏。按用户的 Postgres 配额 |
 
@@ -218,6 +228,38 @@ pnpm db:seed
 pnpm dev
 ```
 
+### 配合 Claude Code 使用（MCP）
+
+应用在 `POST /api/mcp` 提供远程 [MCP](https://modelcontextprotocol.io) 服务。先在 `/settings/tokens` 创建令牌（名称、只读或读写、有效期 7/30/90/365 天；明文只显示一次），然后注册服务：
+
+```bash
+claude mcp add --transport http remote-task-board http://localhost:3000/api/mcp --header "Authorization: Bearer rtb_…"
+```
+
+| 工具 | 类型 | 作用 |
+|---|---|---|
+| `list_workspaces` | 读 | 你所在的工作区及你的角色 |
+| `list_projects` | 读 | 工作区下的项目 |
+| `list_tasks` | 读 | 项目下的任务，可筛选、分页 |
+| `get_task` | 读 | 单个任务及其最近的评论 |
+| `list_recent_activity` | 读 | 工作区最近的任务事件（仅工作区 OWNER） |
+| `create_task` | 写 | 在项目中创建任务 |
+| `update_task` | 写 | 更新任务字段（不含状态） |
+| `change_task_status` | 写 | 按允许的转换移动任务状态；`expectedStatus` 可防并发修改 |
+| `add_comment` | 写 | 给任务添加评论 |
+
+写工具只对读写令牌开放，且写入还要求你在该工作区的角色允许写（VIEWER 无论令牌如何都不能写）。示例提示词：
+
+- “列出我的工作区，并显示 Website 项目里未完成的任务。”
+- “在 Website 项目里创建任务‘修复登录跳转’，优先级高。”
+- “把任务 <id> 移到 IN_REVIEW（仅当它仍是 IN_PROGRESS 时），并添加一条带 PR 链接的评论。”
+
+安全说明：
+
+- `/api/mcp` 只接受 `Authorization: Bearer rtb_…`；Session Cookie 被忽略，令牌在其他路由无效。外来的 `Origin` 会被 403 拒绝。
+- 令牌以 SHA-256 哈希存储、会过期、可随时撤销，默认只读。泄露的令牌在撤销或过期前仍可以该用户身份操作。
+- 没有删除类工具，目前也没有按令牌的限流。详情与局限见 [ADR 0008](docs/adr/0008-mcp-server.md)。
+
 ### AI 任务草稿（可选）
 
 **AI 创建**对话框把自由文本转成 1–8 个任务草稿，并边生成边流式显示。你可以编辑或取消勾选草稿，确认之前不会创建任何任务；确认后所选草稿在同一事务中批量创建。接口为 `POST /api/ai/draft-tasks`，设计与取舍见 [ADR 0007](docs/adr/0007-ai-task-drafting.md)。
@@ -231,13 +273,13 @@ pnpm dev
 
 ## 测试策略
 
-**271 个测试**：32 个 Playwright E2E 测试（9 个 spec）基于真实 PostgreSQL 运行（AI 流程使用内置 mock 模型，无需密钥和网络），另有 126 个 Vitest 单元测试（14 个文件）和 113 个 Vitest 集成测试（11 个文件），集成测试同样运行在真实 PostgreSQL 数据库上。CI 中 Playwright 以 2 个 worker 并行运行。
+**306 个测试**：33 个 Playwright E2E 测试（10 个 spec）基于真实 PostgreSQL 运行（AI 流程使用内置 mock 模型，无需密钥和网络），另有 134 个 Vitest 单元测试（15 个文件）和 139 个 Vitest 集成测试（14 个文件），集成测试同样运行在真实 PostgreSQL 数据库上。CI 中 Playwright 以 2 个 worker 并行运行。
 
 ```bash
-pnpm test:e2e        # Playwright E2E（32 个测试，9 个 spec）
-pnpm test:unit       # Vitest 单元测试（126 个测试，14 个文件）
+pnpm test:e2e        # Playwright E2E（33 个测试，10 个 spec）
+pnpm test:unit       # Vitest 单元测试（134 个测试，15 个文件）
 pnpm test:coverage   # Vitest + 覆盖率报告
-pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（113 个测试，11 个文件；需先执行 `docker compose up -d`）
+pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（139 个测试，14 个文件；需先执行 `docker compose up -d`）
 ```
 
 | Spec 文件 | 测试数 | 覆盖内容 |
@@ -251,10 +293,11 @@ pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（113 �
 | `task-ui.spec.ts` | 2 | 通过 Server Actions 驱动浏览器完成任务全流程；更新无需刷新即可呈现（防范 Next 16.2 路由缓存缺陷） |
 | `workspace-ui.spec.ts` | 1 | 浏览器驱动的工作区、项目与成员流程 |
 | `ai-draft.spec.ts` | 3 | 使用 mock 模型的 AI 对话框：流式 → 编辑 → 取消勾选 → 创建；空选择；VIEWER 无按钮且 API 返回 403 |
+| `api-tokens.spec.ts` | 1 | 创建只读令牌、仅显示一次、用它调用 `/api/mcp` 的 `tools/list`，再撤销（之后返回 401）（[ADR 0008](docs/adr/0008-mcp-server.md)） |
 
 ### 集成测试
 
-`integration-tests/`（113 个测试，11 个文件）直接调用 `services/` 层，访问真实 PostgreSQL，不经过 HTTP 层。
+`integration-tests/`（139 个测试，14 个文件）直接调用 `services/` 层（AI 与 MCP 的路由测试则直接调用 Route Handler），访问真实 PostgreSQL。
 
 - **数据库守卫：** 测试使用专用数据库，其名称必须以 `_test` 结尾（优先取 `TEST_DATABASE_URL`，否则取 `DATABASE_URL` 并追加 `_test`）。测试套件会自动创建、迁移并清空该数据库。守卫会拒绝对名称不以 `_test` 结尾的数据库运行。
 - **`services/**` 覆盖率：** 语句 93.8%、分支 90.8%、函数 92.1%、行 95.7%。CI 强制执行覆盖率阈值。
@@ -272,6 +315,9 @@ pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（113 �
 | `task-batch.test.ts` | 8 | 批量创建任务：授权（VIEWER 403、非成员 404）、原子回滚、1..8 上限、每个任务一条 ActivityLog |
 | `ai-draft.test.ts` | 7 | AI 草稿服务（假模型）：用量 SUCCEEDED/FAILED/ABORTED、提前的提供方错误、错误输出、授权先于配额 |
 | `ai-draft-route.test.ts` | 4 | `POST /api/ai/draft-tasks`：503 未配置、400/404、`429` 带 `Retry-After`、mock 流 |
+| `api-token.test.ts` | 8 | 个人访问令牌：生命周期、只存哈希、已撤销/已过期/用户已删除时拒绝、每用户数量上限、跨用户撤销（[ADR 0008](docs/adr/0008-mcp-server.md)） |
+| `mcp-tools.test.ts` | 10 | 通过内存 SDK 客户端测试 MCP 工具：按权限区分的工具集、隔离、VIEWER 不可写、状态冲突、输出不含个人信息（[ADR 0008](docs/adr/0008-mcp-server.md)） |
+| `mcp-route.test.ts` | 8 | `POST /api/mcp`：401 带 `WWW-Authenticate`、仅 Cookie 时 401、外来 Origin 403、非认证错误不被转成 401、405、HTTP 上的 JSON-RPC（[ADR 0008](docs/adr/0008-mcp-server.md)） |
 
 ```bash
 docker compose up -d      # 需先启动 PostgreSQL
@@ -293,7 +339,8 @@ remote-task-board/
 │   │   ├── projects/[id]/
 │   │   └── tasks/
 │   ├── (auth)/             # 登录、注册（无侧边栏）
-│   └── api/                # Route Handlers：公开 REST API（认证 + Zod 校验）+ 流式 AI 草稿路由
+│   │   └── settings/tokens/  # API 令牌管理
+│   └── api/                # Route Handlers：公开 REST API（认证 + Zod 校验）、流式 AI 草稿路由、MCP 端点（api/mcp）
 ├── components/
 │   ├── ui/                 # shadcn/ui 基础组件
 │   ├── layout/             # AppShell, Sidebar, Header
@@ -302,8 +349,8 @@ remote-task-board/
 │   ├── task/               # TaskList, TaskForm, TaskFilters, TaskStatusControl
 │   └── comment/            # CommentList, CommentForm
 ├── actions/                # Server Actions（UI 写操作）
-├── lib/                    # 基础设施：prisma, auth, env, constants, errors, error-mapping, action-result, ai/（模型、提示词、mock）
-├── services/               # 业务逻辑：auth, workspace, project, task, comment, activity, ai, ai-usage
+├── lib/                    # 基础设施：prisma, auth, env, constants, errors, error-mapping, action-result, ai/（模型、提示词、mock）, mcp/（服务器、DTO）
+├── services/               # 业务逻辑：auth, workspace, project, task, comment, activity, ai, ai-usage, api-token
 ├── schemas/                # Zod 输入校验 Schema
 ├── types/                  # 领域类型（DTO）+ API 响应类型
 ├── prisma/                 # Schema、迁移、种子数据

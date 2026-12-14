@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import * as apiTokenService from "@/services/api-token.service";
 import { prisma } from "@/lib/prisma";
 import { DELETE, GET, POST } from "@/app/api/mcp/route";
 import { createApiToken, revokeApiToken } from "@/services/api-token.service";
@@ -100,6 +101,17 @@ describe("POST /api/mcp", () => {
     );
     expect((await res.json()).result.structuredContent.task.creatorId).toBe(w.member.id);
     expect(await prisma.task.count({ where: { projectId: w.project.id, title: "from http" } })).toBe(1);
+  });
+
+  it("a non-auth failure while authenticating is not turned into a 401", async () => {
+    const spy = vi
+      .spyOn(apiTokenService, "authenticateApiToken")
+      .mockRejectedValueOnce(new Error("database unavailable"));
+    try {
+      await expect(POST(rpc(initialize, {}, token))).rejects.toThrow("database unavailable");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("GET and DELETE -> 405", async () => {

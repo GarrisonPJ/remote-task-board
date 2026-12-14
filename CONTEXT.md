@@ -46,6 +46,8 @@ enforcement, interactive UI, and automated testing.
 | **Authorization Policy** | The set of rules that determines which actions each Role can perform. Implemented as pure functions (`canDeleteTask(role, creatorId, actorId)`, ...) in `lib/constants.ts` for task and comment rules, plus private helpers in the project and workspace services. Enforced in services, not in route handlers or actions. _Avoid_: Permission rules, ACL, access matrix |
 | **ActivityLog** | Records task events: `CREATED`, `STATUS_CHANGED`, `UPDATED`, `DELETED` (actor, action, from/to status where relevant, timestamp). Survives task deletion (see ADR 0003). Tasks created in a batch (from AI drafts) log one `CREATED` each. |
 | **AI draft** | A proposed task (title, description, priority, optional due date) generated from free text by the model. Untrusted until validated; nothing exists as a Task until the user edits, selects and confirms, and then 1..8 drafts are created in one transaction (ADR 0007). _Avoid_: AI task, suggestion |
+| **API token (PAT)** | A personal access token (`rtb_` + 32 random bytes, base64url) owned by a User for non-browser clients. Only its SHA-256 hash and a display prefix are stored; the plaintext is shown once. Access is `READ_ONLY` (default) or `READ_WRITE`, expiry is mandatory (7/30/90/365 days), it can be revoked, and a user has at most 10 active tokens. Accepted only at `/api/mcp`, never on other routes (ADR 0008). _Avoid_: API key, session |
+| **MCP tool** | An operation exposed by the MCP server at `/api/mcp` (`list_workspaces`, `list_projects`, `list_tasks`, `get_task`, `list_recent_activity`; write: `create_task`, `update_task`, `change_task_status`, `add_comment`). Each tool calls the existing services as the token's user, so effective permission = token access ∩ workspace role; write tools are not registered for `READ_ONLY` tokens; there are no delete tools (ADR 0008). |
 | **AI usage / quota** | `AiUsage` rows record each admitted AI request (metadata only, never prompt text). Per-user hourly and daily limits (`AI_REQUESTS_PER_HOUR` 20, `AI_REQUESTS_PER_DAY` 100) are checked after authorization; every admitted attempt counts, including failed ones; over the limit returns `429` with `Retry-After` (ADR 0007). |
 | **Session** | Server-side session record with 7-day expiry. Linked to `User` via `userId`. |
 
@@ -92,17 +94,18 @@ Full records are in [docs/adr/](docs/adr/).
 | Service layer | Business rules and authorization live in `services/*.ts`; route handlers and Server Actions are thin adapters. | [0005](docs/adr/0005-service-layer-as-single-home-of-business-logic.md) |
 | Server Components + Server Actions | Reads in Server Components, UI writes as Server Actions (`ActionResult`/`runAction`), REST kept as the public API, one shared `mapError`. TanStack Query removed. | [0006](docs/adr/0006-server-components-reads-server-actions-writes.md) |
 | AI task drafting | Streamed structured drafts via the AI SDK; authz before quota; model output validated twice; Postgres per-user quota with an advisory lock; code-graded evals. | [0007](docs/adr/0007-ai-task-drafting.md) |
+| MCP server + API tokens | Stateless Streamable HTTP endpoint `/api/mcp`; Bearer-only personal access tokens (hashed, expiring, revocable, read-only default); tools reuse services; no delete tools. | [0008](docs/adr/0008-mcp-server.md) |
 | Task state machine | Transition map `VALID_TRANSITIONS` in `lib/constants.ts`, shared by services and the status control UI. | (in code) |
 
 ## Testing Philosophy
 
 - **E2E tests** (Playwright) run against a real PostgreSQL instance via GitHub
   Actions service container. No mocking of the database.
-- **Unit tests** (Vitest, 126 tests in 14 files) cover service layer logic, Zod schema
+- **Unit tests** (Vitest, 134 tests in 15 files) cover service layer logic, Zod schema
   validation, permission/state-machine constants, the error contract and Server Action wrappers.
-- **E2E tests** (32 tests in 9 specs) include API-level specs and browser-driven UI specs
+- **E2E tests** (33 tests in 10 specs) include API-level specs and browser-driven UI specs
   (`tests/task-ui.spec.ts`, `tests/workspace-ui.spec.ts`, `tests/ai-draft.spec.ts`). The AI flow runs against the mock model (`AI_PROVIDER=mock`).
-- **Integration tests** (Vitest, 113 tests in 11 files) call services against a dedicated `_test` PostgreSQL database.
+- **Integration tests** (Vitest, 139 tests in 14 files) call services against a dedicated `_test` PostgreSQL database.
 - **AI evals** (`pnpm eval`, 32 code-graded cases) need a live key; the harness is unit-tested offline.
 - Tests use the same `test` accounts (`alice@test.com` / `bob@test.com`)
   seeded by `prisma/seed.ts`.
@@ -118,5 +121,5 @@ Full records are in [docs/adr/](docs/adr/).
 | [lib/action-result.ts](lib/action-result.ts) | `ActionResult` / `runAction` for Server Actions |
 | [actions/](actions/) | Server Actions (UI writes) |
 | [services/](services/) | Business logic and authorization |
-| [prisma/schema.prisma](prisma/schema.prisma) | Data model: 9 tables, 4 enums, relations |
+| [prisma/schema.prisma](prisma/schema.prisma) | Data model: 10 tables, 5 enums, relations |
 | [tests/](tests/) | Playwright E2E test specs |

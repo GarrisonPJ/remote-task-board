@@ -1,6 +1,7 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { authenticateApiToken } from "@/services/api-token.service";
 import { createMcpServer } from "@/lib/mcp/server";
+import { UnauthorizedError } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -25,7 +26,9 @@ export async function POST(request: Request) {
   let auth;
   try {
     auth = await authenticateApiToken(request.headers.get("authorization"));
-  } catch {
+  } catch (error) {
+    // Only auth failures are 401; anything else (e.g. DB down) must surface as a 500.
+    if (!(error instanceof UnauthorizedError)) throw error;
     return json(401, "Unauthorized.", { "WWW-Authenticate": 'Bearer realm="remote-task-board"' });
   }
 

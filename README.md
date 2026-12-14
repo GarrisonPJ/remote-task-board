@@ -41,6 +41,7 @@
 
 Each decision is recorded as an ADR with context, alternatives and known limitations.
 
+- **MCP server with personal access tokens**: `/api/mcp` accepts only hashed, expiring, revocable bearer tokens (read-only by default); tools reuse the services, so isolation and roles apply unchanged, and there are no delete tools. [ADR 0008](docs/adr/0008-mcp-server.md)
 - **AI drafts are untrusted until a human confirms**: model output is schema-validated twice, authorization runs before a Postgres-backed per-user quota (exact under concurrency), and nothing is created until the user confirms. [ADR 0007](docs/adr/0007-ai-task-drafting.md)
 - **Server Components read, Server Actions write**: one read path and one validated write pipeline; REST stays as the public API. [ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)
 - **One error contract**: a single `mapError` turns Zod, Prisma and domain errors into the same codes for REST and Server Actions. [ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)
@@ -96,6 +97,8 @@ Each decision is recorded as an ADR with context, alternatives and known limitat
 
 ```mermaid
 graph TB
+    MC["🤖 MCP client<br/>(e.g. Claude Code)"]
+
     subgraph Client["🖥️ Client"]
         RSC["Server Components<br/>(all page reads, URL-driven filters)"]
         CC["Client components<br/>(forms, useOptimistic)"]
@@ -105,6 +108,7 @@ graph TB
         SA["Server Actions<br/>requireUser → Zod → service → revalidate"]
         RH["Route Handlers (public REST API)<br/>requireUser → Zod → service"]
         DT["POST /api/ai/draft-tasks<br/>streamed AI drafts"]
+        MCP["POST /api/mcp<br/>Bearer rtb_… token → MCP tools"]
         EM["mapError<br/>shared error contract"]
     end
 
@@ -117,7 +121,7 @@ graph TB
     end
 
     subgraph DB["🗄️ Data"]
-        PG[("PostgreSQL 16<br/>9 tables · 4 enums<br/>cascade deletes")]
+        PG[("PostgreSQL 16<br/>10 tables · 5 enums<br/>cascade deletes")]
         Prisma["Prisma 7<br/>relation filters · DTO mapping"]
     end
 
@@ -133,6 +137,10 @@ graph TB
     RH --> TS
     RH --> PS
     CC --> DT
+    MC --> MCP
+    MCP --> AS
+    MCP --> TS
+    MCP --> PS
     DT --> AIS
     AIS --> TS
     AIS --> MD
@@ -151,6 +159,7 @@ graph TB
 | **Data Isolation** | Multi-tenant isolation via Prisma relation filters: `Task → Project → Workspace → WorkspaceMember(where userId = actorId)`. No middleware checks — the query itself is the guard. |
 | **RBAC** | Three roles: OWNER (full access), MEMBER (own tasks only), VIEWER (read-only). Permission functions in `lib/constants.ts` shared between server and client for consistent guard rendering. |
 | **Server reads, Server Actions writes** | Pages are Server Components calling services directly, with filters and pagination in the URL. UI writes are Server Actions (`requireUser` → Zod → service → `revalidateApp()`); REST Route Handlers remain as the public API. Both share one error mapper. |
+| **MCP access** | `POST /api/mcp` (stateless Streamable HTTP) accepts only `Authorization: Bearer rtb_…` personal access tokens (hashed, mandatory expiry, revocable, read-only by default). Effective permission = token access ∩ workspace role. No delete tools. See [ADR 0008](docs/adr/0008-mcp-server.md). |
 | **Custom Auth** | bcryptjs (12 rounds) + httpOnly cookie + Session table. No JWTs, no third-party auth. Logout is instant (`DELETE FROM Session`). |
 
 > Domain language and scope: [`CONTEXT.md`](CONTEXT.md) · [ADR index](docs/adr/)
@@ -169,7 +178,8 @@ graph TB
 | UI | **Tailwind CSS v4** + **shadcn/ui** + **@base-ui/react** | CSS variable design tokens. Full dark mode. `prefers-reduced-motion` respected |
 | Client State | None (no client cache library) | Server state is read on the server; filters live in the URL; `useOptimistic` for status/priority controls |
 | Validation | **Zod v4** | Server-side input validation on every Route Handler and Server Action. Shared schemas with type inference |
-| Tests | **Playwright** + **Vitest** | 32 E2E (9 spec files) + 126 unit (14 files) + 113 integration (11 files, real PostgreSQL) = 271 tests |
+| Tests | **Playwright** + **Vitest** | 33 E2E (10 spec files) + 134 unit (15 files) + 139 integration (14 files, real PostgreSQL) = 306 tests |
+| MCP | **@modelcontextprotocol/sdk** (1.32) | Remote MCP server at `/api/mcp` using the SDK's web-standard Streamable HTTP transport, stateless, JSON responses |
 | CI | **GitHub Actions** | Postgres service container → migrate → seed → lint → typecheck → build → unit tests with coverage thresholds → integration tests with coverage (dedicated `_test` database) → Playwright E2E |
 | AI (opt-in) | **Vercel AI SDK 7** + **DeepSeek** (mockable) | Streams 1–8 task drafts from free text for the user to review. Hidden unless `DEEPSEEK_API_KEY` is set or `AI_PROVIDER=mock`. Per-user Postgres quota |
 
@@ -218,6 +228,38 @@ pnpm db:seed
 pnpm dev
 ```
 
+### Use with Claude Code (MCP)
+
+The app exposes a remote [MCP](https://modelcontextprotocol.io) server at `POST /api/mcp`. Create a token at `/settings/tokens` (name, read-only or read-write, expiry of 7/30/90/365 days; the plaintext is shown once), then register the server:
+
+```bash
+claude mcp add --transport http remote-task-board http://localhost:3000/api/mcp --header "Authorization: Bearer rtb_…"
+```
+
+| Tool | Kind | What it does |
+|---|---|---|
+| `list_workspaces` | read | Workspaces you belong to, with your role |
+| `list_projects` | read | Projects of a workspace |
+| `list_tasks` | read | Tasks of a project with optional filters and paging |
+| `get_task` | read | One task plus its most recent comments |
+| `list_recent_activity` | read | Recent task events of a workspace (workspace OWNER only) |
+| `create_task` | write | Create a task in a project |
+| `update_task` | write | Update task fields (not status) |
+| `change_task_status` | write | Move a task along allowed transitions; `expectedStatus` guards against concurrent changes |
+| `add_comment` | write | Comment on a task |
+
+Write tools exist only for read-write tokens, and a write also needs a workspace role that can write (a VIEWER cannot, whatever the token says). Example prompts:
+
+- "List my workspaces and show the open tasks in the Website project."
+- "Create a task 'Fix login redirect' with high priority in the Website project."
+- "Move task <id> to IN_REVIEW, but only if it is still IN_PROGRESS, and add a comment with the PR link."
+
+Security notes:
+
+- Only `Authorization: Bearer rtb_…` is accepted at `/api/mcp`; session cookies are ignored, and tokens work nowhere else. A foreign `Origin` is rejected with 403.
+- Tokens are stored as SHA-256 hashes, expire, can be revoked at any time and default to read-only. A leaked token still acts as its user until revoked or expired.
+- There are no delete tools, and there is no per-token rate limit yet. Details and limitations: [ADR 0008](docs/adr/0008-mcp-server.md).
+
 ### AI task drafting (optional)
 
 The **AI Create** dialog turns free text into 1–8 task drafts, streamed as they are generated. You can edit or deselect drafts, and nothing is created until you confirm; the selected drafts are then created in one transaction. The route is `POST /api/ai/draft-tasks`; design and trade-offs are in [ADR 0007](docs/adr/0007-ai-task-drafting.md).
@@ -231,13 +273,13 @@ The **AI Create** dialog turns free text into 1–8 task drafts, streamed as the
 
 ## Testing Strategy
 
-**271 tests**: 32 Playwright E2E tests (9 spec files) run against a real PostgreSQL instance (the AI flow uses the built-in mock model, so no key or network is needed), plus 126 Vitest unit tests (14 files) and 113 Vitest integration tests (11 files) that run against a real PostgreSQL database. In CI, Playwright runs in parallel with 2 workers.
+**306 tests**: 33 Playwright E2E tests (10 spec files) run against a real PostgreSQL instance (the AI flow uses the built-in mock model, so no key or network is needed), plus 134 Vitest unit tests (15 files) and 139 Vitest integration tests (14 files) that run against a real PostgreSQL database. In CI, Playwright runs in parallel with 2 workers.
 
 ```bash
-pnpm test:e2e        # Playwright E2E (32 tests, 9 specs)
-pnpm test:unit       # Vitest unit tests (126 tests, 14 files)
+pnpm test:e2e        # Playwright E2E (33 tests, 10 specs)
+pnpm test:unit       # Vitest unit tests (134 tests, 15 files)
 pnpm test:coverage   # Vitest with coverage report
-pnpm test:integration # Vitest integration tests against real PostgreSQL (113 tests, 11 files; needs `docker compose up -d`)
+pnpm test:integration # Vitest integration tests against real PostgreSQL (139 tests, 14 files; needs `docker compose up -d`)
 ```
 
 | Spec | Tests | Coverage |
@@ -251,10 +293,11 @@ pnpm test:integration # Vitest integration tests against real PostgreSQL (113 te
 | `task-ui.spec.ts` | 2 | Browser-driven task lifecycle through Server Actions; updates appear without reload (guards the Next 16.2 router bug) |
 | `workspace-ui.spec.ts` | 1 | Browser-driven workspace, project and member flows |
 | `ai-draft.spec.ts` | 3 | AI dialog with the mock model: stream → edit → deselect → create; empty selection; VIEWER has no button and gets 403 from the API |
+| `api-tokens.spec.ts` | 1 | Create a read-only token, see it once, call `tools/list` on `/api/mcp` with it, then revoke it (401 afterwards) ([ADR 0008](docs/adr/0008-mcp-server.md)) |
 
 ### Integration tests
 
-`integration-tests/` (113 tests, 11 files) calls the `services/` layer directly against PostgreSQL, without the HTTP layer.
+`integration-tests/` (139 tests, 14 files) calls the `services/` layer (and, for the AI and MCP route tests, the route handlers) directly against PostgreSQL.
 
 - **Database guard:** tests use a dedicated database whose name must end in `_test` (`TEST_DATABASE_URL`, otherwise `DATABASE_URL` with `_test` appended). The suite creates, migrates and truncates that database automatically. A guard refuses to run against any database whose name does not end in `_test`.
 - **Coverage of `services/**`:** 93.8% statements, 90.8% branches, 92.1% functions, 95.7% lines. Thresholds are enforced in CI.
@@ -272,6 +315,9 @@ pnpm test:integration # Vitest integration tests against real PostgreSQL (113 te
 | `task-batch.test.ts` | 8 | Batch task creation: authz (VIEWER 403, non-member 404), atomic rollback, 1..8 bound, one ActivityLog row per task |
 | `ai-draft.test.ts` | 7 | AI draft service with fake models: usage SUCCEEDED/FAILED/ABORTED, early provider error, bad output, authz before quota |
 | `ai-draft-route.test.ts` | 4 | `POST /api/ai/draft-tasks`: 503 not configured, 400/404, `429` with `Retry-After`, mock stream |
+| `api-token.test.ts` | 8 | Personal access tokens: lifecycle, only the hash is stored, revoked/expired/deleted-user rejection, per-user maximum, cross-user revoke ([ADR 0008](docs/adr/0008-mcp-server.md)) |
+| `mcp-tools.test.ts` | 10 | MCP tools through an in-memory SDK client: tool sets by access, isolation, VIEWER cannot write, status conflicts, no PII in output ([ADR 0008](docs/adr/0008-mcp-server.md)) |
+| `mcp-route.test.ts` | 8 | `POST /api/mcp`: 401 with `WWW-Authenticate`, cookie-only 401, foreign Origin 403, non-auth errors not turned into 401, 405, JSON-RPC over HTTP ([ADR 0008](docs/adr/0008-mcp-server.md)) |
 
 ```bash
 docker compose up -d      # PostgreSQL must be running
@@ -293,7 +339,8 @@ remote-task-board/
 │   │   ├── projects/[id]/
 │   │   └── tasks/
 │   ├── (auth)/             # Login, register (no sidebar)
-│   └── api/                # Route Handlers: public REST API (auth + Zod validation) + streaming AI draft route
+│   │   └── settings/tokens/  # API token management
+│   └── api/                # Route Handlers: public REST API (auth + Zod validation), streaming AI draft route, MCP endpoint (api/mcp)
 ├── components/
 │   ├── ui/                 # shadcn/ui primitives
 │   ├── layout/             # AppShell, Sidebar, Header
@@ -302,8 +349,8 @@ remote-task-board/
 │   ├── task/               # TaskList, TaskForm, TaskFilters, TaskStatusControl
 │   └── comment/            # CommentList, CommentForm
 ├── actions/                # Server Actions (UI writes)
-├── lib/                    # Infrastructure: prisma, auth, env, constants, errors, error-mapping, action-result, ai/ (model, prompt, mock)
-├── services/               # Business logic: auth, workspace, project, task, comment, activity, ai, ai-usage
+├── lib/                    # Infrastructure: prisma, auth, env, constants, errors, error-mapping, action-result, ai/ (model, prompt, mock), mcp/ (server, DTOs)
+├── services/               # Business logic: auth, workspace, project, task, comment, activity, ai, ai-usage, api-token
 ├── schemas/                # Zod input validation schemas
 ├── types/                  # Domain types (DTOs) + API response types
 ├── prisma/                 # Schema, migrations, seed

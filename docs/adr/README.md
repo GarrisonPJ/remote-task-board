@@ -11,3 +11,4 @@ These ADRs document design decisions that are already implemented in this codeba
 | [0005](0005-service-layer-as-single-home-of-business-logic.md) | Service layer as the single home of business logic and authorization | Accepted |
 | [0006](0006-server-components-reads-server-actions-writes.md) | Server Components for reads, Server Actions for UI writes, REST kept as the public API | Accepted |
 | [0007](0007-ai-task-drafting.md) | AI task drafting: streamed structured output, human-in-the-loop, per-user quota | Accepted |
+| [0008](0008-mcp-server.md) | Remote MCP server over the service layer with personal access tokens | Accepted |
