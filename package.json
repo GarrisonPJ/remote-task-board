@@ -18,7 +18,8 @@
     "test:unit": "vitest run",
     "test:unit:watch": "vitest",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "eval": "tsx evals/run.ts"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -28,9 +29,12 @@
     ]
   },
   "dependencies": {
+    "@ai-sdk/deepseek": "^3.0.98",
+    "@ai-sdk/react": "^4.0.201",
     "@base-ui/react": "^1.4.1",
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
+    "ai": "^7.1.5",
     "bcryptjs": "^3.0.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
