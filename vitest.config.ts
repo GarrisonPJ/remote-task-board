@@ -6,6 +6,7 @@ export default defineConfig({
     globals: true,
     environment: "node",
     include: ["unit-tests/**/*.test.{ts,tsx}"],
+    exclude: ["integration-tests/**", "node_modules/**"],
     env: {
       DATABASE_URL: "postgresql://localhost:5432/test",
     },
