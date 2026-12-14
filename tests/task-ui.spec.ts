@@ -36,22 +36,23 @@ test("task lifecycle through the UI (Server Actions)", async ({ page }) => {
   await expect(page).toHaveURL(/\/tasks\//);
   const taskId = page.url().split("/tasks/")[1];
   await page.getByRole("button", { name: "In Progress" }).click();
-  // Assert persistence through the REST API, then on the freshly rendered page.
+  // The revalidated page must be applied WITHOUT a reload (badge + next-step buttons),
+  // and the change must be persisted (checked through the REST API).
+  await expect(page.locator("[data-slot=badge]", { hasText: "In Progress" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "In Review" })).toBeEnabled();
   await expect
     .poll(async () => (await (await page.request.get(`/api/tasks/${taskId}`)).json()).data.status)
     .toBe("IN_PROGRESS");
-  await page.reload();
-  await expect(page.locator("[data-slot=badge]", { hasText: "In Progress" })).toBeVisible();
 
   // Priority (owner)
   await page.getByRole("button", { name: "URGENT" }).click();
   await expect(page.getByText("Priority updated")).toBeVisible();
+  await expect(page.locator("[data-slot=badge]", { hasText: "URGENT" })).toBeVisible();
 
   // Comment (createCommentAction + server-rendered list)
   await page.getByPlaceholder("Write a comment...").fill("First server comment");
   await page.getByRole("button", { name: "Post" }).click();
   await expect(page.getByText("Comment posted")).toBeVisible();
-  await page.reload();
   await expect(page.getByText("First server comment")).toBeVisible();
 
   // Edit (updateTaskAction)
@@ -60,7 +61,6 @@ test("task lifecycle through the UI (Server Actions)", async ({ page }) => {
   await titleInput.fill("Renamed by action");
   await page.getByRole("button", { name: "Update Task" }).click();
   await expect(page.getByText("Task updated!")).toBeVisible();
-  await page.reload();
   await expect(page.getByRole("heading", { name: "Renamed by action" })).toBeVisible();
 
   // Delete (deleteTaskAction) then land on the project page
