@@ -1,0 +1,38 @@
+# 0003. Optimistic concurrency for task status changes; activity logs are not cascade-deleted
+
+- Status: Accepted
+- Date: 2026-05-31
+
+## Context
+
+Task status follows a state machine (`VALID_TRANSITIONS` in `lib/constants.ts`) and every change writes an `ActivityLog` row. `updateTaskStatus` in `services/task.service.ts` first reads the task, validates the transition and permission against that read, then writes. Between the read and the write another request can change the status, so the validated transition may no longer be legal (a time-of-check/time-of-use race), and the audit log would record a wrong `fromStatus`. Separately, the original schema made `ActivityLog.taskId` required with `onDelete: Cascade`, so deleting a task deleted its audit trail.
+
+## Decision
+
+Commit `5e0c78b` made two changes.
+
+1. **Conditional update.** The write is `task.update({ where: { id: taskId, status: ctx.task.status }, ... })`, i.e. it only succeeds if the status is still the one that was read and validated. It runs in a single `prisma.$transaction([...])` together with the `activityLog.create` that records `fromStatus` and `toStatus`, so the status change and its audit row commit or roll back together. If the conditional update matches no row, Prisma throws and the transaction is aborted, so no log row is written for a change that did not happen.
+2. **Logs outlive tasks.** `ActivityLog.taskId` became nullable with `onDelete: SetNull`, and a nullable `projectId` was added with `onDelete: Cascade` (migration `prisma/migrations/20260531120000_fix_ghost_bug`). `deleteTask` writes a `DELETED` log with `taskId: null` and the title in `details`, then deletes the task. Logs now disappear only when their project is deleted.
+
+**Contract:** a lost race is reported to the client as HTTP 409 Conflict (`CONFLICT`, "Task status was changed by someone else. Refresh and try again."), so the client can refetch and retry. `updateTaskStatus` catches the Prisma `P2025` (record not found) raised by the conditional update and throws a `ConflictError` (`lib/errors.ts`); `mapError` in `lib/error-mapping.ts` renders it as 409. A generic `P2025` from anywhere else maps to 404.
+
+## Alternatives considered
+
+- **Pessimistic locking (`SELECT ... FOR UPDATE`).** Correct, but Prisma needs raw SQL for it and it holds row locks; contention here is low.
+- **Version column.** More general (covers all fields) but needs a schema change and plumbing; the status itself already acts as the version for this one operation.
+- **Serializable transactions.** Heavier and needs retry handling.
+- **Keep cascade deletion of logs.** Rejected because it silently erases the audit trail.
+
+## Consequences
+
+Positive:
+- No lost update on status and no misleading `fromStatus`; no extra column or lock.
+- Status change and audit entry are atomic.
+- Audit history survives task deletion.
+
+Negative / known limitations:
+- Clients must handle 409 on status changes by refetching; the conflict is detected only for status, and the user sees an error rather than an automatic retry.
+- The protection covers only status changes; `updateTask` (title, description, assignee, priority) is last-write-wins.
+- The logs written for `DELETED` have `taskId` null, so consumers that join through the task relation (such as `app/api/activity/route.ts`) do not return them.
+- Orphaned logs keep a `projectId` only; the `details` JSON carries the task title.
+- Authorization uses the pre-write read, so a role or assignee change in the same window is not re-checked.
