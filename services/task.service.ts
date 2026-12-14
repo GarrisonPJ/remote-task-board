@@ -351,13 +351,20 @@ async function insertTaskWithActivity(
 export async function updateTaskStatus(
   taskId: string,
   input: UpdateTaskStatusInput,
-  actorId: string
+  actorId: string,
+  options: { expectedStatus?: TaskStatus } = {}
 ): Promise<TaskDTO> {
   return executeTaskMutation({
     input,
     actorId,
     taskId,
     authorize: (ctx) => {
+      // Caller-supplied precondition (e.g. MCP clients): fail before any write if the task moved on.
+      if (options.expectedStatus && options.expectedStatus !== ctx.task.status) {
+        throw new ConflictError(
+          `Task status is ${ctx.task.status}, not the expected ${options.expectedStatus}.`
+        );
+      }
       // Validate state transition
       const validTargets = VALID_TRANSITIONS[ctx.task.status as TaskStatus];
       if (!validTargets.includes(input.status)) {

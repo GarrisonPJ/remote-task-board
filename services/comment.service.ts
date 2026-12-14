@@ -10,7 +10,8 @@ import type { CommentDTO } from "@/types/domain";
  */
 export async function listComments(
   taskId: string,
-  actorId: string
+  actorId: string,
+  limit?: number
 ): Promise<CommentDTO[]> {
   // Verify access by checking workspace membership (same pattern as getTaskWithPermission)
   const task = await prisma.task.findUnique({
@@ -37,6 +38,7 @@ export async function listComments(
   const comments = await prisma.comment.findMany({
     where: { taskId },
     orderBy: { createdAt: "desc" },
+    ...(limit !== undefined ? { take: limit } : {}),
     include: {
       user: {
         select: { id: true, name: true, email: true },
