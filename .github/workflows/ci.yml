@@ -10,7 +10,7 @@ on:
 
 jobs:
   typecheck-build-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     services:
       postgres:
@@ -44,7 +44,7 @@ jobs:
 
       # Playwright browsers must be installed before build
       # (test imports may reference Playwright types)
-      - run: pnpm playwright install --with-deps
+      - run: pnpm playwright install --with-deps chromium
 
       - run: pnpm prisma migrate deploy
 
