@@ -77,6 +77,7 @@ export async function login(input: LoginInput): Promise<AuthResult> {
     },
   });
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- omit passwordHash from the DTO
   const { passwordHash: _, ...userDTO } = user;
   return { user: userDTO, sessionId };
 }

@@ -54,8 +54,6 @@ function parseArgs(argv: string[]) {
 async function main(): Promise<number> {
   const { filter, repeat } = parseArgs(process.argv.slice(2));
   if (existsSync(".env")) process.loadEnvFile(".env");
-  // lib/env.ts demands DATABASE_URL; evals never touch the database.
-  process.env.DATABASE_URL ||= "postgresql://localhost:5432/unused-by-evals";
 
   const { getDraftModel } = await import("@/lib/ai/model");
   let draft;

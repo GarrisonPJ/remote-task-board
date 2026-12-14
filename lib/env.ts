@@ -1,21 +1,25 @@
 import { z } from "zod";
 
+/** Lazily read so importing this module never fails; AI-only code (evals) needs no DATABASE_URL. */
 const env = {
-  DATABASE_URL: process.env.DATABASE_URL ?? "",
-  DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY ?? "",
-  NODE_ENV: (process.env.NODE_ENV ?? "development") as
-    | "development"
-    | "production"
-    | "test",
-} as const;
+  get DATABASE_URL(): string {
+    return process.env.DATABASE_URL ?? "";
+  },
+  get DEEPSEEK_API_KEY(): string {
+    return process.env.DEEPSEEK_API_KEY ?? "";
+  },
+  get NODE_ENV(): "development" | "production" | "test" {
+    return (process.env.NODE_ENV ?? "development") as "development" | "production" | "test";
+  },
+};
 
-function validateEnv(): void {
+/** Fail-fast check for the database path. Called by lib/prisma.ts at import time. */
+export function requireDatabaseUrl(): string {
   if (!env.DATABASE_URL) {
     throw new Error("DATABASE_URL is required but not set.");
   }
+  return env.DATABASE_URL;
 }
-
-validateEnv();
 
 const positiveInt = (fallback: number) =>
   z.coerce.number().int().positive().catch(fallback);

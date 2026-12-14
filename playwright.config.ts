@@ -1,4 +1,8 @@
+import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
+
+// Load .env like prisma.config.ts. loadEnvFile never overrides variables already set in the environment.
+if (existsSync(".env")) process.loadEnvFile(".env");
 
 export default defineConfig({
   testDir: "./tests",

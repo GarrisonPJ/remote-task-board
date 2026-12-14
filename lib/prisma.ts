@@ -1,16 +1,13 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { env } from "./env";
+import { requireDatabaseUrl } from "./env";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
 function createPrismaClient(): PrismaClient {
-  if (!env.DATABASE_URL) {
-    throw new Error("DATABASE_URL is required.");
-  }
-  const adapter = new PrismaPg({ connectionString: env.DATABASE_URL });
+  const adapter = new PrismaPg({ connectionString: requireDatabaseUrl() });
   return new PrismaClient({ adapter });
 }
 

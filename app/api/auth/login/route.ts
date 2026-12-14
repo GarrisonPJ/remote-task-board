@@ -13,7 +13,7 @@
 
 import { readJson } from "@/lib/read-json";
 import { NextRequest, NextResponse } from "next/server";
-import { ok, fail } from "@/lib/api-response";
+import { fail } from "@/lib/api-response";
 import { loginSchema } from "@/schemas/auth.schema";
 import { login } from "@/services/auth.service";
 import { SESSION_COOKIE_OPTIONS } from "@/lib/cookie-options";

@@ -19,8 +19,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-      # lib/env.ts requires a value; the eval never connects to a database.
-      DATABASE_URL: postgresql://localhost:5432/unused-by-evals
 
     steps:
       - name: Check for API key
