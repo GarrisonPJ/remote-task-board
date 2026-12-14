@@ -60,7 +60,7 @@ export default async function ProjectDetailPage({
           )}
         </div>
         {userRole === "OWNER" && (
-          <ProjectDeleteButton projectId={projectId} workspaceId={project.workspaceId} />
+          <ProjectDeleteButton projectId={projectId} />
         )}
       </div>
 

@@ -16,6 +16,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
+import { STATUS_LABELS, PRIORITY_LABELS } from "@/lib/constants";
+
 export function TaskFilters() {
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -68,7 +70,7 @@ export function TaskFilters() {
         className="w-full md:max-w-xs"
       />
 
-      <Select value={currentStatus} onValueChange={(v) => updateFilter("status", v ?? "")}>
+      <Select items={{ ALL: "All Statuses", ...STATUS_LABELS }} value={currentStatus} onValueChange={(v) => updateFilter("status", v ?? "")}>
         <SelectTrigger className="w-full sm:w-[150px] min-h-[44px] sm:min-h-0">
           <SelectValue placeholder="All Statuses" />
         </SelectTrigger>
@@ -82,7 +84,7 @@ export function TaskFilters() {
         </SelectContent>
       </Select>
 
-      <Select value={currentPriority} onValueChange={(v) => v && updateFilter("priority", v)}>
+      <Select items={{ ALL: "All Priorities", ...PRIORITY_LABELS }} value={currentPriority} onValueChange={(v) => v && updateFilter("priority", v)}>
         <SelectTrigger className="w-full sm:w-[150px] min-h-[44px] sm:min-h-0">
           <SelectValue placeholder="All Priorities" />
         </SelectTrigger>

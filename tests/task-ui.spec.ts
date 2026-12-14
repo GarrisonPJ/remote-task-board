@@ -1,4 +1,22 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+
+/** Records (in the browser) whether an error/not-found UI is ever rendered, even briefly. */
+async function watchForErrorFlash(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __errorFlash?: boolean };
+    w.__errorFlash = false;
+    new MutationObserver(() => {
+      const t = document.body.innerText;
+      if (/Something went wrong|Page Not Found|This page could not be found/i.test(t)) {
+        w.__errorFlash = true;
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+}
+
+async function expectNoErrorFlash(page: Page) {
+  expect(await page.evaluate(() => (window as unknown as { __errorFlash?: boolean }).__errorFlash)).toBe(false);
+}
 
 /**
  * Browser-driven flows for the Server Component pages and Server Actions
@@ -65,8 +83,11 @@ test("task lifecycle through the UI (Server Actions)", async ({ page }) => {
 
   // Delete (deleteTaskAction) then land on the project page
   await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await watchForErrorFlash(page);
   await page.getByRole("button", { name: "Delete Task" }).click();
-  await expect(page).toHaveURL(new RegExp(`${projectUrl}$`));
+  await expect(page).toHaveURL(new RegExp(`${projectUrl}(\\?deleted=task)?$`));
+  await expect(page.getByText("Task deleted!")).toBeVisible();
+  await expectNoErrorFlash(page);
   await expect(page.getByText("Renamed by action")).toHaveCount(0);
 });
 

@@ -20,6 +20,8 @@ import {
 import { ROLE_LABELS } from "@/lib/constants";
 import type { WorkspaceMemberDTO, WorkspaceRole } from "@/types/domain";
 
+const ADD_ROLE_ITEMS = { MEMBER: ROLE_LABELS.MEMBER, VIEWER: ROLE_LABELS.VIEWER };
+
 type Props = {
   workspaceId: string;
   currentUserRole: WorkspaceRole;
@@ -84,6 +86,7 @@ export function MemberList({ workspaceId, currentUserRole, members }: Props) {
             />
           </div>
           <Select
+            items={ADD_ROLE_ITEMS}
             value={role}
             onValueChange={(v) => v && setRole(v as WorkspaceRole)}
           >
@@ -119,6 +122,7 @@ export function MemberList({ workspaceId, currentUserRole, members }: Props) {
               <div className="flex items-center gap-2 ml-4">
                 {isOwner ? (
                   <Select
+                    items={ROLE_LABELS}
                     value={m.role}
                     onValueChange={(v) => handleUpdateRole(m.id, v as WorkspaceRole)}
                   >

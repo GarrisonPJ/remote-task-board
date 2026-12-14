@@ -1,8 +1,10 @@
+import { Suspense } from "react";
 import { Layers } from "lucide-react";
 import { getUserFromSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { LogoutButton } from "@/components/layout/LogoutButton";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
+import { DeletedToast } from "@/components/common/DeletedToast";
 import { CreateWorkspaceDialog } from "@/components/workspace/CreateWorkspaceDialog";
 import { MobileNav } from "@/components/layout/MobileNav";
 import { SidebarNav } from "@/components/layout/SidebarNav";
@@ -53,6 +55,9 @@ export default async function AppLayout({
           </div>
         </header>
         <main className="flex-1 overflow-auto p-4 md:p-6">
+          <Suspense fallback={null}>
+            <DeletedToast />
+          </Suspense>
           {children}
         </main>
       </div>

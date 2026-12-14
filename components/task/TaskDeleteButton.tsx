@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { deleteTaskAction } from "@/actions/task.actions";
 import { Button } from "@/components/ui/button";
@@ -17,32 +16,20 @@ import {
 
 type TaskDeleteButtonProps = {
   taskId: string;
-  redirectUrl?: string;
 };
 
-export function TaskDeleteButton({ taskId, redirectUrl }: TaskDeleteButtonProps) {
-  const router = useRouter();
+export function TaskDeleteButton({ taskId }: TaskDeleteButtonProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
   async function handleDelete() {
     setIsDeleting(true);
-
-    try {
-      const result = await deleteTaskAction(taskId);
-
-      if (!result.ok) {
-        toast.error(result.error.message);
-        return;
-      }
-
-      toast.success("Task deleted!");
-      setIsOpen(false);
-      router.push(redirectUrl || "/dashboard");
-    } catch {
-      toast.error("Network error. Please try again.");
-    } finally {
+    // On success the action redirects server-side (no value comes back); DeletedToast reports it.
+    const result = await deleteTaskAction(taskId);
+    if (!result.ok) {
       setIsDeleting(false);
+      toast.error(result.error.message);
+      return;
     }
   }
 

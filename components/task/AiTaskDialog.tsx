@@ -37,6 +37,8 @@ function toDateInputValue(value: string | null | undefined): string | null {
   return value ? value.slice(0, 10) : null;
 }
 
+import { PRIORITY_LABELS } from "@/lib/constants";
+
 export function AiTaskDialog({ projectId }: Props) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -210,7 +212,7 @@ export function AiTaskDialog({ projectId }: Props) {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="text-sm font-medium">Priority</label>
-                  <Select value={result.priority} onValueChange={(v) => updateField("priority", (v ?? "MEDIUM") as TaskPriority)}>
+                  <Select items={PRIORITY_LABELS} value={result.priority} onValueChange={(v) => updateField("priority", (v ?? "MEDIUM") as TaskPriority)}>
                     <SelectTrigger className="mt-1 min-w-[130px]"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="LOW">Low</SelectItem>

@@ -1,6 +1,7 @@
 "use server";
 
 import type { z } from "zod";
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { runAction, type ActionResult } from "@/lib/action-result";
 import { revalidateApp } from "@/lib/revalidate-app";
@@ -34,13 +35,16 @@ export async function createWorkspaceAction(
 export async function deleteWorkspaceAction(
   workspaceId: string
 ): Promise<ActionResult<null>> {
-  return runAction(async () => {
+  // Redirect target is fixed server-side; redirect() must stay outside runAction.
+  const result = await runAction(async () => {
     const user = await requireUser();
     const id = idSchema.parse(workspaceId);
     await deleteWorkspace(id, user.id);
-    revalidateApp();
     return null;
   });
+  if (!result.ok) return result;
+  revalidateApp();
+  redirect("/dashboard?deleted=workspace");
 }
 
 export async function addMemberAction(

@@ -24,6 +24,8 @@ type TaskFormProps = {
   onSuccessAction?: () => void;
 };
 
+import { PRIORITY_LABELS } from "@/lib/constants";
+
 export function TaskForm({ projectId, task, members, onSuccessAction }: TaskFormProps) {
   const isEdit = !!task;
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -103,7 +105,7 @@ export function TaskForm({ projectId, task, members, onSuccessAction }: TaskForm
       {!isEdit && (
         <div>
           <label className="text-sm font-medium">Priority</label>
-          <Select value={priority} onValueChange={(v) => setPriority(v as TaskPriority)}>
+          <Select items={PRIORITY_LABELS} value={priority} onValueChange={(v) => setPriority(v as TaskPriority)}>
             <SelectTrigger className="min-w-[130px]">
               <SelectValue />
             </SelectTrigger>
@@ -121,6 +123,10 @@ export function TaskForm({ projectId, task, members, onSuccessAction }: TaskForm
         <div>
           <label className="text-sm font-medium">Assignee</label>
           <Select
+            items={{
+              [UNASSIGNED_VALUE]: "Unassigned",
+              ...Object.fromEntries(members.map((m) => [m.id, m.name])),
+            }}
             value={assigneeId || UNASSIGNED_VALUE}
             onValueChange={(v) => setAssigneeId(v === UNASSIGNED_VALUE ? "" : v ?? "")}
           >

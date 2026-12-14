@@ -62,3 +62,10 @@ export function canUpdateTaskStatus(
   if (role === "MEMBER" && assigneeId === actorId) return true;
   return false;
 }
+
+export const PRIORITY_LABELS: Record<string, string> = {
+  LOW: "Low",
+  MEDIUM: "Medium",
+  HIGH: "High",
+  URGENT: "Urgent",
+};

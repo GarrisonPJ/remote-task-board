@@ -59,7 +59,7 @@ export default async function TaskDetailPage({
         </div>
         <div className="flex gap-2 shrink-0">
           {(userRole === "OWNER" || (userRole === "MEMBER" && user.id === task.creatorId)) && (
-            <TaskDeleteButton taskId={task.id} redirectUrl={`/projects/${task.projectId}`} />
+            <TaskDeleteButton taskId={task.id} />
           )}
           {userRole !== "VIEWER" && <TaskEditDialog task={task} members={members} />}
         </div>

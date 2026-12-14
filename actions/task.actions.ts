@@ -1,6 +1,7 @@
 "use server";
 
 import type { z } from "zod";
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { runAction, type ActionResult } from "@/lib/action-result";
 import { revalidateApp } from "@/lib/revalidate-app";
@@ -16,6 +17,7 @@ import {
   updateTask,
   updateTaskStatus,
   deleteTask,
+  getTaskById,
 } from "@/services/task.service";
 import type { TaskDTO } from "@/types/domain";
 
@@ -80,11 +82,16 @@ export async function updateTaskPriorityAction(
 export async function deleteTaskAction(
   taskId: string
 ): Promise<ActionResult<null>> {
-  return runAction(async () => {
+  // The redirect target is computed on the server (the task's project page), never taken
+  // from the client. redirect() throws, so it must stay outside runAction's try/catch.
+  const result = await runAction(async () => {
     const user = await requireUser();
     const id = idSchema.parse(taskId);
+    const { task } = await getTaskById(id, user.id);
     await deleteTask(id, user.id);
-    revalidateApp();
-    return null;
+    return `/projects/${task.projectId}?deleted=task`;
   });
+  if (!result.ok) return result;
+  revalidateApp();
+  redirect(result.data);
 }

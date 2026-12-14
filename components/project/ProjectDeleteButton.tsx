@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { deleteProjectAction } from "@/actions/project.actions";
 import { Button } from "@/components/ui/button";
@@ -17,27 +16,21 @@ import {
 
 type ProjectDeleteButtonProps = {
   projectId: string;
-  workspaceId: string;
 };
 
-export function ProjectDeleteButton({ projectId, workspaceId }: ProjectDeleteButtonProps) {
-  const router = useRouter();
+export function ProjectDeleteButton({ projectId }: ProjectDeleteButtonProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
   async function handleDelete() {
     setIsDeleting(true);
-
+    // On success the action redirects server-side (no value comes back); DeletedToast reports it.
     const result = await deleteProjectAction(projectId);
     if (!result.ok) {
       setIsDeleting(false);
       toast.error(result.error.message);
       return;
     }
-    toast.success("Project deleted!");
-    setIsOpen(false);
-    setIsDeleting(false);
-    router.push(`/workspaces/${workspaceId}`);
   }
 
   return (

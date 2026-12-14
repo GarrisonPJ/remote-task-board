@@ -6,6 +6,10 @@ const createTask = vi.fn();
 const updateTask = vi.fn();
 const updateTaskStatus = vi.fn();
 const deleteTask = vi.fn();
+const getTaskById = vi.fn();
+const redirect = vi.fn((url: string) => {
+  throw new Error(`NEXT_REDIRECT:${url}`);
+});
 const createComment = vi.fn();
 const revalidateApp = vi.fn();
 
@@ -16,7 +20,9 @@ vi.mock("@/services/task.service", () => ({
   updateTask: (...a: unknown[]) => updateTask(...a),
   updateTaskStatus: (...a: unknown[]) => updateTaskStatus(...a),
   deleteTask: (...a: unknown[]) => deleteTask(...a),
+  getTaskById: (...a: unknown[]) => getTaskById(...a),
 }));
+vi.mock("next/navigation", () => ({ redirect: (u: string) => redirect(u) }));
 vi.mock("@/services/comment.service", () => ({
   createComment: (...a: unknown[]) => createComment(...a),
 }));
@@ -111,7 +117,9 @@ describe("task actions", () => {
     });
     expect(updateTaskStatus).toHaveBeenCalledWith("t1", { status: "DONE" }, "user-from-session");
 
-    expect(await deleteTaskAction("t1")).toEqual({ ok: true, data: null });
+    getTaskById.mockResolvedValue({ task: { projectId: "p9" } });
+    // On success the action redirects (server-computed target) instead of returning.
+    await expect(deleteTaskAction("t1")).rejects.toThrow("NEXT_REDIRECT:/projects/p9");
     expect(deleteTask).toHaveBeenCalledWith("t1", "user-from-session");
     expect(revalidateApp).toHaveBeenCalledTimes(2);
   });
