@@ -24,8 +24,6 @@
 ---
 
 <p align="center">
-  <a href="https://remote-task-board.netlify.app"><strong>🔗 Live Demo</strong></a>
-  &nbsp;·&nbsp;
   <a href="#screenshots"><strong>📸 Screenshots</strong></a>
   &nbsp;·&nbsp;
   <a href="#architecture"><strong>🏗️ Architecture</strong></a>
@@ -35,10 +33,6 @@
   <a href="#tech-stack"><strong>🧱 Tech Stack</strong></a>
   &nbsp;·&nbsp;
   <a href="#testing-strategy"><strong>🧪 Testing</strong></a>
-</p>
-
-<p align="center">
-  <sub>Demo accounts: <code>alice@test.com</code> / <code>bob@test.com</code> / <code>charlie@test.com</code> / <code>dave@test.com</code> — password: <code>password123</code></sub>
 </p>
 
 ---
@@ -214,13 +208,6 @@ pnpm db:seed
 # Start dev server
 pnpm dev
 ```
-
-| Demo Account | Password | Role |
-|---|---|---|
-| `alice@test.com` | `password123` | OWNER — Workspace 1 |
-| `bob@test.com` | `password123` | OWNER (Workspace 2) / MEMBER (Workspace 1) |
-| `charlie@test.com` | `password123` | MEMBER — Workspace 1 |
-| `dave@test.com` | `password123` | VIEWER — Workspace 1 (Read-only) |
 
 > Set `DEEPSEEK_API_KEY` in `.env` to enable AI-powered task creation. The feature hides itself when the key is absent.
 

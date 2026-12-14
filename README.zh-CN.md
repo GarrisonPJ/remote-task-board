@@ -24,8 +24,6 @@
 ---
 
 <p align="center">
-  <a href="https://remote-task-board.netlify.app"><strong>🔗 在线体验</strong></a>
-  &nbsp;·&nbsp;
   <a href="#界面截图"><strong>📸 界面截图</strong></a>
   &nbsp;·&nbsp;
   <a href="#系统架构"><strong>🏗️ 系统架构</strong></a>
@@ -35,10 +33,6 @@
   <a href="#技术栈"><strong>🧱 技术栈</strong></a>
   &nbsp;·&nbsp;
   <a href="#测试策略"><strong>🧪 测试</strong></a>
-</p>
-
-<p align="center">
-  <sub>演示账号: <code>alice@test.com</code> / <code>bob@test.com</code> / <code>charlie@test.com</code> / <code>dave@test.com</code> — 密码: <code>password123</code></sub>
 </p>
 
 ---
@@ -214,13 +208,6 @@ pnpm db:seed
 # 启动开发服务器
 pnpm dev
 ```
-
-| 演示账号 | 密码 | 角色 |
-|---|---|---|
-| `alice@test.com` | `password123` | OWNER — 工作区 1 完全控制 |
-| `bob@test.com` | `password123` | OWNER (工作区 2) / MEMBER (工作区 1) |
-| `charlie@test.com` | `password123` | MEMBER — 工作区 1 成员 |
-| `dave@test.com` | `password123` | VIEWER — 工作区 1 只读访客 |
 
 > 在 `.env` 中设置 `DEEPSEEK_API_KEY` 可启用 AI 自然语言创建任务功能。未配置时该功能自动隐藏。
 
