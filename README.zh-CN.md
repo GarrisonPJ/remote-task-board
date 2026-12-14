@@ -281,3 +281,7 @@ remote-task-board/
 <p align="center">
   <sub>技术栈：TypeScript · Next.js · PostgreSQL · Prisma · Tailwind CSS · Playwright</sub>
 </p>
+
+## 许可证
+
+[MIT](./LICENSE) © GarrisonPJ

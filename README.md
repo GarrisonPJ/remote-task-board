@@ -281,3 +281,7 @@ These are explicit scope decisions, not shortcomings. Each would be a meaningful
 <p align="center">
   <sub>Built with TypeScript · Next.js · PostgreSQL · Prisma · Tailwind CSS · Playwright</sub>
 </p>
+
+## License
+
+[MIT](./LICENSE) © GarrisonPJ
