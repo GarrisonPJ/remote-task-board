@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Layers, LayoutDashboard, Menu, X } from "lucide-react";
+import { KeyRound, Layers, LayoutDashboard, Menu, X } from "lucide-react";
 import { CreateWorkspaceDialog } from "@/components/workspace/CreateWorkspaceDialog";
 import { LogoutButton } from "@/components/layout/LogoutButton";
 import { cn } from "@/lib/utils";
@@ -82,6 +82,19 @@ export function MobileNav({ userName }: Props) {
           >
             <LayoutDashboard className="h-4 w-4" />
             Dashboard
+          </Link>
+          <Link
+            href="/settings/tokens"
+            onClick={() => setOpen(false)}
+            className={cn(
+              "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-150 active:scale-95",
+              pathname.startsWith("/settings/tokens")
+                ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
+                : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            )}
+          >
+            <KeyRound className="h-4 w-4" />
+            API tokens
           </Link>
           <CreateWorkspaceDialog />
         </nav>

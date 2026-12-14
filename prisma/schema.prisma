@@ -18,6 +18,7 @@ model User {
   comments     Comment[]
   sessions     Session[]
   aiUsages     AiUsage[]
+  apiTokens    ApiToken[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -180,4 +181,26 @@ enum TaskPriority {
   MEDIUM
   HIGH
   URGENT
+}
+
+model ApiToken {
+  id         String         @id @default(cuid())
+  userId     String
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  tokenHash  String         @unique
+  prefix     String
+  access     ApiTokenAccess @default(READ_ONLY)
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+enum ApiTokenAccess {
+  READ_ONLY
+  READ_WRITE
 }
