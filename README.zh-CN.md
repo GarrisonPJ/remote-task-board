@@ -17,7 +17,6 @@
 
 <p align="center">
   <a href="https://github.com/GarrisonPJ/remote-task-board/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/GarrisonPJ/remote-task-board/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="#测试策略"><img alt="Coverage" src="https://img.shields.io/badge/coverage-80%25-brightgreen"></a>
   <a href="#技术栈"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-blue"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green"></a>
 </p>
