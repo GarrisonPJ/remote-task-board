@@ -5,6 +5,7 @@
  * POST /api/workspaces — creates a new workspace
  */
 
+import { readJson } from "@/lib/read-json";
 import { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api-response";
 import { requireUser } from "@/lib/auth";
@@ -27,7 +28,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const user = await requireUser();
-    const body = await req.json();
+    const body = await readJson(req);
     const input = createWorkspaceSchema.parse(body);
     const workspace = await createWorkspace(input, user.id);
     return ok(workspace, 201);

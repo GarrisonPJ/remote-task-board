@@ -9,6 +9,7 @@
  * Next.js 15+ requires await params to unwrap the Promise.
  */
 
+import { readJson } from "@/lib/read-json";
 import { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api-response";
 import { requireUser } from "@/lib/auth";
@@ -41,7 +42,7 @@ export async function PATCH(
   try {
     const user = await requireUser();
     const { workspaceId } = await params;
-    const body = await req.json();
+    const body = await readJson(req);
     const input = updateWorkspaceSchema.parse(body);
     const workspace = await updateWorkspace(workspaceId, input, user.id);
     return ok(workspace);

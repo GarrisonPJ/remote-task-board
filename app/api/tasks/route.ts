@@ -8,6 +8,7 @@
  * Full example: /api/tasks?projectId=abc&status=IN_PROGRESS&priority=HIGH&q=bug&page=1&pageSize=10
  */
 
+import { readJson } from "@/lib/read-json";
 import { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api-response";
 import { requireUser } from "@/lib/auth";
@@ -37,7 +38,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const user = await requireUser();
-    const body = await req.json();
+    const body = await readJson(req);
     const input = createTaskSchema.parse(body);
     const task = await createTask(input, user.id);
     return ok(task, 201);

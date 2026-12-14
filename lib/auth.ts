@@ -1,12 +1,13 @@
 /**
- * Auth middleware — session-based authentication via httpOnly cookies.
+ * Session helpers — authentication via httpOnly cookies.
  * Reads session_id from cookies → queries Session table → returns user or throws.
+ * Called explicitly from route handlers and pages (there is no middleware layer).
  */
 
 import { cookies } from "next/headers";
 import type { UserDTO } from "@/types/domain";
 import { UnauthorizedError } from "./errors";
-import { getCurrentUser, cleanupExpiredSessions } from "@/services/auth.service";
+import { getCurrentUser } from "@/services/auth.service";
 
 /**
  * Reads session_id from cookie and returns the authenticated user.

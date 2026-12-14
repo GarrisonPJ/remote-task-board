@@ -11,6 +11,7 @@
  *   maxAge: 7d       — matches Session.expiresAt in the database
  */
 
+import { readJson } from "@/lib/read-json";
 import { NextRequest, NextResponse } from "next/server";
 import { ok, fail } from "@/lib/api-response";
 import { loginSchema } from "@/schemas/auth.schema";
@@ -19,7 +20,7 @@ import { SESSION_COOKIE_OPTIONS } from "@/lib/cookie-options";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
+    const body = await readJson(req);
     const input = loginSchema.parse(body);
     const { user, sessionId } = await login(input);
 

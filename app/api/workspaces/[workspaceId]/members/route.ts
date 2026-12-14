@@ -1,3 +1,4 @@
+import { readJson } from "@/lib/read-json";
 import { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api-response";
 import { requireUser } from "@/lib/auth";
@@ -25,7 +26,7 @@ export async function POST(
   try {
     const user = await requireUser();
     const { workspaceId } = await params;
-    const body = await req.json();
+    const body = await readJson(req);
     const input = addWorkspaceMemberSchema.parse(body);
     await addMember(workspaceId, input, user.id);
     return ok(null, 201);

@@ -5,7 +5,13 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import { ForbiddenError, NotFoundError, AppError } from "@/lib/errors";
+import { Prisma } from "@prisma/client";
+import {
+  ForbiddenError,
+  NotFoundError,
+  ConflictError,
+  AppError,
+} from "@/lib/errors";
 import {
   VALID_TRANSITIONS,
   canCreateTask,
@@ -143,8 +149,17 @@ function parseDueDateInput(dueDate: string | null | undefined): Date | null | un
 // Internal mutation pipeline
 // ============================================================
 
+type TaskWithProject = Prisma.TaskGetPayload<{
+  include: {
+    project: {
+      include: { workspace: { include: { members: { select: { role: true } } } } };
+    };
+  };
+}>;
+
 type TaskContext = {
-  task: any;
+  /** null when the mutation is scoped to a project (e.g. createTask). */
+  task: TaskWithProject;
   role: WorkspaceRole;
 };
 
@@ -189,7 +204,7 @@ async function executeTaskMutation<TInput, TResult>(
     const member = project.workspace.members[0];
     if (!member) throw new NotFoundError("Project");
 
-    ctx = { task: null as any, role: member.role as WorkspaceRole };
+    ctx = { task: null as unknown as TaskWithProject, role: member.role as WorkspaceRole };
   } else {
     throw new AppError(
       "INVALID_PIPELINE",
@@ -296,29 +311,42 @@ export async function updateTaskStatus(
     },
     execute: async (ctx) => {
       // Atomic transaction: update status + write ActivityLog as a single unit.
-      const [updatedTask] = await prisma.$transaction([
-        prisma.task.update({
-          where: { id: taskId, status: ctx.task.status },
-          data: { status: input.status },
-          include: {
-            assignee: {
-              select: { id: true, name: true, email: true },
+      try {
+        const [updatedTask] = await prisma.$transaction([
+          prisma.task.update({
+            where: { id: taskId, status: ctx.task.status },
+            data: { status: input.status },
+            include: {
+              assignee: {
+                select: { id: true, name: true, email: true },
+              },
             },
-          },
-        }),
-        prisma.activityLog.create({
-          data: {
-            taskId,
-            projectId: ctx.task.projectId,
-            actorId,
-            action: "STATUS_CHANGED",
-            fromStatus: ctx.task.status,
-            toStatus: input.status,
-          },
-        }),
-      ]);
+          }),
+          prisma.activityLog.create({
+            data: {
+              taskId,
+              projectId: ctx.task.projectId,
+              actorId,
+              action: "STATUS_CHANGED",
+              fromStatus: ctx.task.status,
+              toStatus: input.status,
+            },
+          }),
+        ]);
 
-      return toTaskDTO(updatedTask);
+        return toTaskDTO(updatedTask);
+      } catch (error) {
+        // The conditional update matched no row: status changed after we read it.
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2025"
+        ) {
+          throw new ConflictError(
+            "Task status was changed by someone else. Refresh and try again."
+          );
+        }
+        throw error;
+      }
     },
   });
 }

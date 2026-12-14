@@ -31,6 +31,7 @@ model Session {
   createdAt DateTime @default(now())
 
   @@index([userId])
+  @@index([expiresAt])
 }
 
 model Workspace {
@@ -94,6 +95,7 @@ model Task {
 
   @@index([creatorId])
   @@index([projectId, status, assigneeId])
+  @@index([projectId, createdAt])
 }
 
 model ActivityLog {

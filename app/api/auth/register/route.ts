@@ -4,6 +4,7 @@
  * and sets httpOnly session cookie.
  */
 
+import { readJson } from "@/lib/read-json";
 import { NextRequest, NextResponse } from "next/server";
 import { fail } from "@/lib/api-response";
 import { registerSchema } from "@/schemas/auth.schema";
@@ -12,7 +13,7 @@ import { SESSION_COOKIE_OPTIONS } from "@/lib/cookie-options";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
+    const body = await readJson(req);
     const input = registerSchema.parse(body);
     const { user, sessionId } = await register(input);
 

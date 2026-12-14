@@ -42,6 +42,8 @@ export async function parseTask(text: string): Promise<ParseTaskResult> {
   const client = new OpenAI({
     baseURL: "https://api.deepseek.com",
     apiKey: env.DEEPSEEK_API_KEY,
+    timeout: 15_000,
+    maxRetries: 1,
   });
 
   const response = await client.chat.completions.create({

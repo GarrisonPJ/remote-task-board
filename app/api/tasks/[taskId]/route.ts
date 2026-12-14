@@ -6,6 +6,7 @@
  * DELETE /api/tasks/:id — delete task
  */
 
+import { readJson } from "@/lib/read-json";
 import { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api-response";
 import { requireUser } from "@/lib/auth";
@@ -45,7 +46,7 @@ export async function PATCH(
   try {
     const user = await requireUser();
     const { taskId } = await params;
-    const body = await req.json();
+    const body = await readJson(req);
     const input = updateTaskSchema.parse(body);
     const task = await updateTask(taskId, input, user.id);
     return ok(task);

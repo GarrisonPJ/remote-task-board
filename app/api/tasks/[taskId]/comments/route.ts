@@ -1,3 +1,4 @@
+import { readJson } from "@/lib/read-json";
 import { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api-response";
 import { requireUser } from "@/lib/auth";
@@ -25,7 +26,7 @@ export async function POST(
   try {
     const user = await requireUser();
     const { taskId } = await params;
-    const body = await req.json();
+    const body = await readJson(req);
     const input = createCommentSchema.parse(body);
     const comment = await createComment(taskId, input.content, user.id);
     return ok(comment, 201);

@@ -1,3 +1,4 @@
+import { readJson } from "@/lib/read-json";
 import { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api-response";
 import { requireUser } from "@/lib/auth";
@@ -19,7 +20,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const user = await requireUser();
-    const body = await req.json();
+    const body = await readJson(req);
     const input = createProjectSchema.parse(body);
     const project = await createProject(input, user.id);
     return ok(project, 201);

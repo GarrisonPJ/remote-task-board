@@ -27,3 +27,9 @@ export class NotFoundError extends AppError {
     super("NOT_FOUND", `${resource} not found.`, 404);
   }
 }
+
+export class ConflictError extends AppError {
+  constructor(message = "Resource was modified by someone else.") {
+    super("CONFLICT", message, 409);
+  }
+}
