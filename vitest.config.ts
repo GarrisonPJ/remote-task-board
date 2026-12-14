@@ -11,7 +11,9 @@ export default defineConfig({
     },
     coverage: {
       provider: "v8",
-      include: ["lib/**", "services/**", "schemas/**"],
+      include: ["lib/**/*.{ts,tsx}", "services/**/*.ts", "schemas/**/*.ts", "actions/**/*.ts"],
+      exclude: ["**/*.d.ts", "**/generated/**", "types/**"],
+      thresholds: { statements: 23, branches: 19, functions: 26, lines: 25 },
       reporter: ["text", "text-summary", "lcov"],
     },
   },
