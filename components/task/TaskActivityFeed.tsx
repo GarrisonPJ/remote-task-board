@@ -1,77 +1,19 @@
 /**
- * TaskActivityFeed — admin-visible activity feed component.
+ * TaskActivityFeed — admin-visible activity feed (presentational).
  *
- * Fetches recent activity logs from GET /api/activity and renders
- * a scrollable list of actions (create, update, status change, delete).
- *
- * This is a client component because it fetches data on mount.
+ * Receives recent activity logs (create, update, status change, delete) from the
+ * dashboard Server Component and renders them as a timeline.
  */
 
-"use client";
-
-import { useEffect, useState } from "react";
 import { formatRelativeTime } from "@/lib/date-utils";
 import { STATUS_LABELS } from "@/lib/constants";
+import type { ActivityFeedItem } from "@/types/domain";
 
-type ActivityFeedItem = {
-  id: string;
-  taskId: string;
-  taskTitle: string;
-  actor: { id: string; name: string; email: string };
-  action: string;
-  fromStatus: string | null;
-  toStatus: string | null;
-  details: string | null;
-  createdAt: string;
+type Props = {
+  items: ActivityFeedItem[];
 };
 
-export function TaskActivityFeed() {
-  const [items, setItems] = useState<ActivityFeedItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetch("/api/activity")
-      .then((res) => res.json())
-      .then((json) => {
-        if (json.success) {
-          setItems(json.data);
-        } else {
-          setError(json.error?.message ?? "Failed to load activity.");
-        }
-      })
-      .catch(() => setError("Failed to load activity."))
-      .finally(() => setLoading(false));
-  }, []);
-
-  if (loading) {
-    return (
-      <section>
-        <h2 className="text-lg font-semibold mb-3">Recent Activity</h2>
-        <div className="space-y-3">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="flex gap-3 animate-pulse">
-              <div className="w-2 h-2 rounded-full bg-muted-foreground/20 mt-1.5" />
-              <div className="flex-1 space-y-1.5">
-                <div className="h-4 bg-muted-foreground/10 rounded w-3/4" />
-                <div className="h-3 bg-muted-foreground/10 rounded w-1/4" />
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-    );
-  }
-
-  if (error) {
-    return (
-      <section>
-        <h2 className="text-lg font-semibold mb-3">Recent Activity</h2>
-        <p className="text-sm text-muted-foreground">{error}</p>
-      </section>
-    );
-  }
-
+export function TaskActivityFeed({ items }: Props) {
   if (items.length === 0) {
     return (
       <section>
@@ -174,7 +116,9 @@ function renderAction(item: ActivityFeedItem) {
   }
 }
 
-function TaskLink({ taskId, title }: { taskId: string; title: string }) {
+function TaskLink({ taskId, title }: { taskId: string | null; title: string }) {
+  // Logs of deleted tasks keep no task reference.
+  if (!taskId) return <span className="font-medium">{title}</span>;
   return (
     <a
       href={`/tasks/${taskId}`}

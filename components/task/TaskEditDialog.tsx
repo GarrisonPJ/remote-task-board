@@ -10,14 +10,14 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { TaskForm } from "@/components/task/TaskForm";
-import type { TaskDTO } from "@/types/domain";
+import type { TaskDTO, UserDTO } from "@/types/domain";
 
 type Props = {
   task: TaskDTO;
-  workspaceId?: string;
+  members: UserDTO[];
 };
 
-export function TaskEditDialog({ task, workspaceId }: Props) {
+export function TaskEditDialog({ task, members }: Props) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -32,7 +32,7 @@ export function TaskEditDialog({ task, workspaceId }: Props) {
         <TaskForm
           projectId={task.projectId}
           task={task}
-          workspaceId={workspaceId}
+          members={members}
           onSuccessAction={() => setOpen(false)}
         />
       </DialogContent>

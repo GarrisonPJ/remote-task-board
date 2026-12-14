@@ -1,20 +1,12 @@
-import { Fragment } from "react";
 import { getUserFromSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { getProjectById } from "@/services/project.service";
 import { listTasks } from "@/services/task.service";
+import { listMembers } from "@/services/workspace.service";
 import { TaskList } from "@/components/task/TaskList";
 import { CreateTaskDialog } from "@/components/task/CreateTaskDialog";
 import { AiTaskDialog } from "@/components/task/AiTaskDialog";
-import {
-  Pagination,
-  PaginationContent,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-  PaginationEllipsis,
-} from "@/components/ui/pagination";
+import { PaginationNav } from "@/components/common/PaginationNav";
 import { ProjectDeleteButton } from "@/components/project/ProjectDeleteButton";
 import Link from "next/link";
 
@@ -34,12 +26,16 @@ export default async function ProjectDetailPage({
   const { page: pageStr } = await searchParams;
   const currentPage = Math.max(1, Number(pageStr) || 1);
 
-  const { project, userRole } = await getProjectById(projectId, user.id);
+  const [{ project, userRole }, tasks] = await Promise.all([
+    getProjectById(projectId, user.id),
+    listTasks({ projectId, page: currentPage, pageSize: PAGE_SIZE }, user.id),
+  ]);
   const aiTaskCreationEnabled = Boolean(process.env.DEEPSEEK_API_KEY);
-  const tasks = await listTasks(
-    { projectId, page: currentPage, pageSize: PAGE_SIZE },
-    user.id
-  );
+  // Assignee options for the create dialog; viewers cannot create tasks.
+  const members =
+    userRole !== "VIEWER"
+      ? (await listMembers(project.workspaceId, user.id)).map((m) => m.user)
+      : [];
 
   function buildPageUrl(page: number): string {
     return `/projects/${projectId}${page > 1 ? `?page=${page}` : ""}`;
@@ -73,48 +69,19 @@ export default async function ProjectDetailPage({
           <h2 className="text-lg font-semibold">Tasks</h2>
           {userRole !== "VIEWER" && (
             <div className="flex gap-2">
-              <CreateTaskDialog projectId={projectId} workspaceId={project.workspaceId} />
+              <CreateTaskDialog projectId={projectId} members={members} />
               {aiTaskCreationEnabled && <AiTaskDialog projectId={projectId} />}
             </div>
           )}
         </div>
         <TaskList tasks={tasks.items} />
 
-        {tasks.meta.totalPages > 1 && (
-          <Pagination className="mt-6">
-            <PaginationContent>
-              {currentPage > 1 && (
-                <PaginationItem>
-                  <PaginationPrevious href={buildPageUrl(currentPage - 1)} />
-                </PaginationItem>
-              )}
-              {Array.from({ length: tasks.meta.totalPages }, (_, i) => i + 1)
-                .filter((p) => Math.abs(p - currentPage) <= 2 || p === 1 || p === tasks.meta.totalPages)
-                .map((p, idx, arr) => (
-                  <Fragment key={p}>
-                    {idx > 0 && arr[idx - 1] !== p - 1 && (
-                      <PaginationItem>
-                        <PaginationEllipsis />
-                      </PaginationItem>
-                    )}
-                    <PaginationItem>
-                      <PaginationLink
-                        href={buildPageUrl(p)}
-                        isActive={p === currentPage}
-                      >
-                        {p}
-                      </PaginationLink>
-                    </PaginationItem>
-                  </Fragment>
-                ))}
-              {currentPage < tasks.meta.totalPages && (
-                <PaginationItem>
-                  <PaginationNext href={buildPageUrl(currentPage + 1)} />
-                </PaginationItem>
-              )}
-            </PaginationContent>
-          </Pagination>
-        )}
+        <PaginationNav
+          className="mt-6"
+          currentPage={currentPage}
+          totalPages={tasks.meta.totalPages}
+          buildHref={buildPageUrl}
+        />
 
         <p className="text-sm text-muted-foreground text-center mt-2">
           {tasks.meta.total} task{tasks.meta.total !== 1 ? "s" : ""}

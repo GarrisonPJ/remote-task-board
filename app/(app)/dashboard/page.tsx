@@ -11,6 +11,7 @@ import { getUserFromSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { listMyWorkspaces } from "@/services/workspace.service";
 import { listTasks, getTaskStats } from "@/services/task.service";
+import { listRecentActivity } from "@/services/activity.service";
 import { WorkspaceCard } from "@/components/workspace/WorkspaceCard";
 import { TaskList } from "@/components/task/TaskList";
 import { TaskActivityFeed } from "@/components/task/TaskActivityFeed";
@@ -22,10 +23,13 @@ async function DashboardContent() {
   const user = await getUserFromSession();
   if (!user) redirect("/login");
 
-  const [workspaces, recentTasks, stats] = await Promise.all([
+  // The activity query is scoped to workspaces the user owns, so it is safe to run
+  // alongside the others and simply comes back empty for non-owners.
+  const [workspaces, recentTasks, stats, activity] = await Promise.all([
     listMyWorkspaces(user.id),
     listTasks({ page: 1, pageSize: 5 }, user.id),
     getTaskStats(user.id),
+    listRecentActivity(user.id),
   ]);
 
   return (
@@ -96,7 +100,7 @@ async function DashboardContent() {
 
       {workspaces.some((ws) => ws.role === "OWNER") && (
         <section className="rounded-xl border bg-card p-5 shadow-sm">
-          <TaskActivityFeed />
+          <TaskActivityFeed items={activity} />
         </section>
       )}
     </>

@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { toast } from "sonner";
+import { createTaskAction, updateTaskAction } from "@/actions/task.actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -12,29 +12,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { TaskDTO, TaskPriority } from "@/types/domain";
+import type { TaskDTO, TaskPriority, UserDTO } from "@/types/domain";
 
 const UNASSIGNED_VALUE = "__UNASSIGNED__";
 
 type TaskFormProps = {
   projectId: string;
   task?: TaskDTO;
-  workspaceId?: string;
+  /** Workspace members offered as assignees; fetched on the server by the page. */
+  members: UserDTO[];
   onSuccessAction?: () => void;
 };
 
-type MemberOption = { id: string; name: string; email: string };
-type TaskFormPayload = {
-  projectId: string;
-  title: string;
-  description?: string | null;
-  priority: TaskPriority;
-  assigneeId?: string | null;
-  dueDate?: string | null;
-};
-
-export function TaskForm({ projectId, task, workspaceId, onSuccessAction }: TaskFormProps) {
-  const router = useRouter();
+export function TaskForm({ projectId, task, members, onSuccessAction }: TaskFormProps) {
   const isEdit = !!task;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [title, setTitle] = useState(task?.title ?? "");
@@ -42,48 +32,31 @@ export function TaskForm({ projectId, task, workspaceId, onSuccessAction }: Task
   const [priority, setPriority] = useState<TaskPriority>(task?.priority ?? "MEDIUM");
   const [assigneeId, setAssigneeId] = useState<string>(task?.assignee?.id ?? "");
   const [dueDate, setDueDate] = useState(task?.dueDate?.slice(0, 10) ?? "");
-  const [members, setMembers] = useState<MemberOption[]>([]);
-
-  useEffect(() => {
-    if (!workspaceId) return;
-    fetch(`/api/workspaces/${workspaceId}/members`)
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success) setMembers(json.data.map((m: { user: MemberOption }) => m.user));
-      })
-      .catch(() => {
-        // member fetch failure is non-critical; assignee field just won't show
-      });
-  }, [workspaceId]);
 
   async function handleSubmit(e: { preventDefault(): void }) {
     e.preventDefault();
     setIsSubmitting(true);
 
     try {
-      const input: TaskFormPayload = {
-        projectId,
-        title,
-        description: description || (isEdit ? null : undefined),
-        priority,
-        assigneeId: assigneeId || (isEdit ? null : undefined),
-        dueDate: dueDate || (isEdit ? null : undefined),
-      };
+      const result = isEdit
+        ? await updateTaskAction(task.id, {
+            title,
+            description: description || null,
+            priority,
+            assigneeId: assigneeId || null,
+            dueDate: dueDate || null,
+          })
+        : await createTaskAction({
+            projectId,
+            title,
+            description: description || undefined,
+            priority,
+            assigneeId: assigneeId || undefined,
+            dueDate: dueDate || undefined,
+          });
 
-      const url = isEdit ? `/api/tasks/${task.id}` : "/api/tasks";
-      const method = isEdit ? "PATCH" : "POST";
-
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-      });
-
-      const json = await res.json();
-
-      if (!json.success) {
-        const failMsg = isEdit ? "Failed to update task" : "Failed to create task";
-        toast.error(json.error?.message ?? failMsg);
+      if (!result.ok) {
+        toast.error(result.error.message);
         return;
       }
 
@@ -98,7 +71,6 @@ export function TaskForm({ projectId, task, workspaceId, onSuccessAction }: Task
       }
 
       onSuccessAction?.();
-      router.refresh();
     } catch {
       toast.error("Network error. Please try again.");
     } finally {

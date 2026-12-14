@@ -1,13 +1,14 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
+import { useOptimistic, useTransition } from "react";
 import { toast } from "sonner";
+import { updateTaskPriorityAction } from "@/actions/task.actions";
 import { Button } from "@/components/ui/button";
 import { canUpdateTaskPriority } from "@/lib/constants";
 import type { WorkspaceRole } from "@/lib/constants";
+import type { TaskPriority } from "@/types/domain";
 
-const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"];
+const PRIORITIES: TaskPriority[] = ["LOW", "MEDIUM", "HIGH", "URGENT"];
 
 type Props = {
   taskId: string;
@@ -16,33 +17,22 @@ type Props = {
 };
 
 export function TaskPriorityControl({ taskId, currentPriority, userRole }: Props) {
-  const queryClient = useQueryClient();
-  const router = useRouter();
-
-  const priorityMutation = useMutation({
-    mutationFn: async (newPriority: string) => {
-      const res = await fetch(`/api/tasks/${taskId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ priority: newPriority }),
-      });
-      const json = await res.json();
-      if (!json.success) throw new Error(json.error?.message ?? "Failed to update priority");
-      return json.data;
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["tasks"] });
-      router.refresh();
-    },
-    onSuccess: () => {
-      toast.success("Priority updated");
-    },
-    onError: (err: Error) => {
-      toast.error(err.message);
-    }
-  });
+  const [isPending, startTransition] = useTransition();
+  const [priority, setOptimisticPriority] = useOptimistic(currentPriority);
 
   if (!canUpdateTaskPriority(userRole)) return null;
+
+  function handleChange(newPriority: TaskPriority) {
+    startTransition(async () => {
+      setOptimisticPriority(newPriority);
+      const result = await updateTaskPriorityAction(taskId, { priority: newPriority });
+      if (result.ok) {
+        toast.success("Priority updated");
+      } else {
+        toast.error(result.error.message);
+      }
+    });
+  }
 
   return (
     <div className="flex flex-wrap gap-2 items-center">
@@ -50,14 +40,14 @@ export function TaskPriorityControl({ taskId, currentPriority, userRole }: Props
         Move to:
       </span>
       {PRIORITIES.map((p) => {
-        if (p === currentPriority) return null;
+        if (p === priority) return null;
         return (
           <Button
             key={p}
             variant={p === "URGENT" ? "destructive" : "outline"}
             size="sm"
-            disabled={priorityMutation.isPending}
-            onClick={() => priorityMutation.mutate(p)}
+            disabled={isPending}
+            onClick={() => handleChange(p)}
           >
             {p}
           </Button>

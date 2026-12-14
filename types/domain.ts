@@ -89,3 +89,16 @@ export interface ProjectDetailResult {
   project: ProjectDTO;
   userRole: WorkspaceRole;
 }
+
+/** One row of the dashboard activity feed (cross-workspace, OWNER-visible). */
+export interface ActivityFeedItem {
+  id: string;
+  taskId: string | null;
+  taskTitle: string;
+  actor: UserDTO;
+  action: string;
+  fromStatus: string | null;
+  toStatus: string | null;
+  details: string | null;
+  createdAt: string;
+}

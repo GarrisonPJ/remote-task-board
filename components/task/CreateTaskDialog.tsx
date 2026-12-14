@@ -10,13 +10,14 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { TaskForm } from "@/components/task/TaskForm";
+import type { UserDTO } from "@/types/domain";
 
 type Props = {
   projectId: string;
-  workspaceId?: string;
+  members: UserDTO[];
 };
 
-export function CreateTaskDialog({ projectId, workspaceId }: Props) {
+export function CreateTaskDialog({ projectId, members }: Props) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -28,7 +29,7 @@ export function CreateTaskDialog({ projectId, workspaceId }: Props) {
         <DialogHeader>
           <DialogTitle>Create Task</DialogTitle>
         </DialogHeader>
-        <TaskForm projectId={projectId} workspaceId={workspaceId} onSuccessAction={() => setOpen(false)} />
+        <TaskForm projectId={projectId} members={members} onSuccessAction={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
   );

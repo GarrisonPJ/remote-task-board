@@ -1,52 +1,13 @@
-"use client";
-
-import { useQuery } from "@tanstack/react-query";
 import { formatRelativeTime } from "@/lib/date-utils";
 import type { CommentDTO } from "@/types/domain";
 
 type Props = {
-  taskId: string;
+  comments: CommentDTO[];
 };
 
-export function CommentList({ taskId }: Props) {
-  const { data: comments, isLoading, error, refetch } = useQuery<CommentDTO[]>({
-    queryKey: ["comments", taskId],
-    queryFn: async () => {
-      const res = await fetch(`/api/tasks/${taskId}/comments`);
-      const json = await res.json();
-      if (!json.success) throw new Error(json.error?.message ?? "Failed to load comments");
-      return json.data;
-    },
-  });
-
-  if (isLoading) {
-    return (
-      <div className="space-y-3">
-        {[1, 2].map((i) => (
-          <div key={i} className="animate-pulse space-y-1.5">
-            <div className="h-4 w-24 bg-muted rounded" />
-            <div className="h-3 w-full bg-muted rounded" />
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="flex items-center gap-2">
-        <p className="text-sm text-destructive">Failed to load comments.</p>
-        <button
-          onClick={() => refetch()}
-          className="text-sm text-primary hover:underline"
-        >
-          Retry
-        </button>
-      </div>
-    );
-  }
-
-  if (!comments || comments.length === 0) {
+/** Presentational comment list; the task page fetches the data on the server. */
+export function CommentList({ comments }: Props) {
+  if (comments.length === 0) {
     return <p className="text-sm text-muted-foreground">No comments yet.</p>;
   }
 
@@ -68,4 +29,3 @@ export function CommentList({ taskId }: Props) {
     </div>
   );
 }
-

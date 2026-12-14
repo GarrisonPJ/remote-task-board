@@ -4,6 +4,11 @@ import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { useCallback, useState, useEffect, useRef } from "react";
 import { Input } from "@/components/ui/input";
 import {
+  buildFilterHref,
+  syncSearchInput,
+  type SearchSyncState,
+} from "@/lib/task-filters";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -19,31 +24,35 @@ export function TaskFilters() {
   const currentStatus = searchParams.get("status") ?? "ALL";
   const currentPriority = searchParams.get("priority") ?? "ALL";
   const currentQuery = searchParams.get("q") ?? "";
+  const searchString = searchParams.toString();
+
   const [query, setQuery] = useState(currentQuery);
+  const [syncState, setSyncState] = useState<SearchSyncState>({
+    syncedUrlQuery: currentQuery,
+    pushedQuery: currentQuery,
+  });
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Re-sync the input when the URL changes from outside (back/forward, "clear filters").
+  // Adjusting state during render avoids an extra effect-driven render pass.
+  const sync = syncSearchInput(syncState, currentQuery);
+  if (sync.state !== syncState) {
+    setSyncState(sync.state);
+    if (sync.nextInput !== null) setQuery(sync.nextInput);
+  }
 
   const updateFilter = useCallback(
     (key: string, value: string) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (value === "ALL" || value === "") {
-        params.delete(key);
-      } else {
-        params.set(key, value);
-      }
-      if (key !== "page") {
-        params.delete("page");
-      }
-      router.push(`${pathname}?${params.toString()}`);
+      router.push(buildFilterHref(pathname, searchString, key, value));
     },
-    [searchParams, pathname, router]
+    [searchString, pathname, router]
   );
 
   useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (query === currentQuery) return;
     debounceRef.current = setTimeout(() => {
-      if (query !== currentQuery) {
-        updateFilter("q", query);
-      }
+      setSyncState((prev) => ({ ...prev, pushedQuery: query }));
+      updateFilter("q", query);
     }, 300);
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { deleteTaskAction } from "@/actions/task.actions";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,14 +29,10 @@ export function TaskDeleteButton({ taskId, redirectUrl }: TaskDeleteButtonProps)
     setIsDeleting(true);
 
     try {
-      const res = await fetch(`/api/tasks/${taskId}`, {
-        method: "DELETE",
-      });
+      const result = await deleteTaskAction(taskId);
 
-      const json = await res.json();
-
-      if (!json.success) {
-        toast.error(json.error?.message ?? "Failed to delete task");
+      if (!result.ok) {
+        toast.error(result.error.message);
         return;
       }
 

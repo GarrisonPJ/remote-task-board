@@ -38,6 +38,10 @@ export const updateTaskStatusSchema = z.object({
   status: z.enum(["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE", "CANCELED"]),
 });
 
+export const updateTaskPrioritySchema = updateTaskSchema
+  .pick({ priority: true })
+  .required();
+
 export const listTasksQuerySchema = z.object({
   projectId: z.string().optional(),
   workspaceId: z.string().optional(),
@@ -54,5 +58,6 @@ export const listTasksQuerySchema = z.object({
 
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
+export type UpdateTaskPriorityInput = z.infer<typeof updateTaskPrioritySchema>;
 export type UpdateTaskStatusInput = z.infer<typeof updateTaskStatusSchema>;
 export type ListTasksQuery = z.infer<typeof listTasksQuerySchema>;

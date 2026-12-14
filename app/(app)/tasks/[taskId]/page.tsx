@@ -2,6 +2,8 @@ import { getUserFromSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { getTaskById } from "@/services/task.service";
 import { getProjectById } from "@/services/project.service";
+import { listComments } from "@/services/comment.service";
+import { listMembers } from "@/services/workspace.service";
 import { TaskStatusBadge } from "@/components/task/TaskStatusBadge";
 import { TaskPriorityBadge } from "@/components/task/TaskPriorityBadge";
 import { TaskEditDialog } from "@/components/task/TaskEditDialog";
@@ -22,9 +24,16 @@ export default async function TaskDetailPage({
   if (!user) redirect("/login");
 
   const { taskId } = await params;
-  const { task, userRole } = await getTaskById(taskId, user.id);
+  const [{ task, userRole }, comments] = await Promise.all([
+    getTaskById(taskId, user.id),
+    listComments(taskId, user.id),
+  ]);
   const { project } = await getProjectById(task.projectId, user.id);
-  const workspaceId = project.workspaceId;
+  // Assignee options for the edit dialog; viewers cannot edit.
+  const members =
+    userRole !== "VIEWER"
+      ? (await listMembers(project.workspaceId, user.id)).map((m) => m.user)
+      : [];
 
   return (
     <div className="space-y-6 md:space-y-8 animate-slide-up stagger-1">
@@ -52,7 +61,7 @@ export default async function TaskDetailPage({
           {(userRole === "OWNER" || (userRole === "MEMBER" && user.id === task.creatorId)) && (
             <TaskDeleteButton taskId={task.id} redirectUrl={`/projects/${task.projectId}`} />
           )}
-          {userRole !== "VIEWER" && <TaskEditDialog task={task} workspaceId={workspaceId} />}
+          {userRole !== "VIEWER" && <TaskEditDialog task={task} members={members} />}
         </div>
       </div>
 
@@ -127,7 +136,7 @@ export default async function TaskDetailPage({
         <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Comments</h2>
         <div className="space-y-4">
           {userRole !== "VIEWER" && <CommentForm taskId={task.id} />}
-          <CommentList taskId={task.id} />
+          <CommentList comments={comments} />
         </div>
       </section>
     </div>

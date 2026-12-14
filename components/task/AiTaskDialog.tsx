@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Sparkles, ArrowRight, Check, Undo2 } from "lucide-react";
+import { createTaskAction } from "@/actions/task.actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -20,6 +20,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import type { TaskPriority } from "@/types/domain";
 
 type Props = {
   projectId: string;
@@ -28,7 +29,7 @@ type Props = {
 type ParsedResult = {
   title: string;
   description?: string | null;
-  priority: string;
+  priority: TaskPriority;
   dueDate?: string | null;
 };
 
@@ -37,7 +38,6 @@ function toDateInputValue(value: string | null | undefined): string | null {
 }
 
 export function AiTaskDialog({ projectId }: Props) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [parsing, setParsing] = useState(false);
@@ -79,27 +79,21 @@ export function AiTaskDialog({ projectId }: Props) {
     }
     setCreating(true);
     try {
-      const res = await fetch("/api/tasks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectId,
-          title: result.title,
-          description: result.description || undefined,
-          priority: result.priority,
-          dueDate: result.dueDate || undefined,
-        }),
+      const created = await createTaskAction({
+        projectId,
+        title: result.title,
+        description: result.description || undefined,
+        priority: result.priority,
+        dueDate: result.dueDate || undefined,
       });
-      const json = await res.json();
-      if (!json.success) {
-        toast.error(json.error?.message ?? "Failed to create task");
+      if (!created.ok) {
+        toast.error(created.error.message);
         return;
       }
       toast.success("Task created!");
       setOpen(false);
       setText("");
       setResult(null);
-      router.refresh();
     } catch {
       toast.error("Network error.");
     } finally {
@@ -107,7 +101,7 @@ export function AiTaskDialog({ projectId }: Props) {
     }
   }
 
-  function updateField(field: keyof ParsedResult, value: string) {
+  function updateField<K extends keyof ParsedResult>(field: K, value: ParsedResult[K]) {
     if (!result) return;
     setResult({ ...result, [field]: value });
     if (errors[field]) {
@@ -141,7 +135,7 @@ export function AiTaskDialog({ projectId }: Props) {
             <p className="text-sm text-muted-foreground leading-relaxed">
               Describe the task in natural language. The AI will parse the details automatically.
               <span className="block mt-2 text-xs text-muted-foreground/60">
-                Example: <em>"fix login timeout bug, high priority, due next Friday"</em>
+                Example: <em>&quot;fix login timeout bug, high priority, due next Friday&quot;</em>
               </span>
             </p>
 
@@ -216,7 +210,7 @@ export function AiTaskDialog({ projectId }: Props) {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="text-sm font-medium">Priority</label>
-                  <Select value={result.priority} onValueChange={(v) => updateField("priority", v ?? "MEDIUM")}>
+                  <Select value={result.priority} onValueChange={(v) => updateField("priority", (v ?? "MEDIUM") as TaskPriority)}>
                     <SelectTrigger className="mt-1 min-w-[130px]"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="LOW">Low</SelectItem>
