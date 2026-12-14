@@ -41,6 +41,7 @@
 
 Each decision is recorded as an ADR with context, alternatives and known limitations.
 
+- **AI drafts are untrusted until a human confirms**: model output is schema-validated twice, authorization runs before a Postgres-backed per-user quota (exact under concurrency), and nothing is created until the user confirms. [ADR 0007](docs/adr/0007-ai-task-drafting.md)
 - **Server Components read, Server Actions write**: one read path and one validated write pipeline; REST stays as the public API. [ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)
 - **One error contract**: a single `mapError` turns Zod, Prisma and domain errors into the same codes for REST and Server Actions. [ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)
 - **Service layer owns the rules**: authorization and business logic live in `services/`; route handlers and actions are thin adapters. [ADR 0005](docs/adr/0005-service-layer-as-single-home-of-business-logic.md)
@@ -103,6 +104,7 @@ graph TB
     subgraph API["🔌 Adapters"]
         SA["Server Actions<br/>requireUser → Zod → service → revalidate"]
         RH["Route Handlers (public REST API)<br/>requireUser → Zod → service"]
+        DT["POST /api/ai/draft-tasks<br/>streamed AI drafts"]
         EM["mapError<br/>shared error contract"]
     end
 
@@ -110,10 +112,12 @@ graph TB
         AS["Auth Service<br/>bcrypt + Session DB"]
         TS["Task Service<br/>State Machine + $transaction"]
         PS["Workspace / Project / Comment Services<br/>RBAC + membership-scoped isolation"]
+        AIS["AI Service<br/>authz → quota → stream"]
+        MD["Model (DeepSeek or mock)"]
     end
 
     subgraph DB["🗄️ Data"]
-        PG[("PostgreSQL 16<br/>8 tables · 3 enums<br/>cascade deletes")]
+        PG[("PostgreSQL 16<br/>9 tables · 4 enums<br/>cascade deletes")]
         Prisma["Prisma 7<br/>relation filters · DTO mapping"]
     end
 
@@ -128,6 +132,11 @@ graph TB
     RH --> AS
     RH --> TS
     RH --> PS
+    CC --> DT
+    DT --> AIS
+    AIS --> TS
+    AIS --> MD
+    AIS --> Prisma
     TS --> Prisma
     PS --> Prisma
     AS --> Prisma
@@ -160,9 +169,9 @@ graph TB
 | UI | **Tailwind CSS v4** + **shadcn/ui** + **@base-ui/react** | CSS variable design tokens. Full dark mode. `prefers-reduced-motion` respected |
 | Client State | None (no client cache library) | Server state is read on the server; filters live in the URL; `useOptimistic` for status/priority controls |
 | Validation | **Zod v4** | Server-side input validation on every Route Handler and Server Action. Shared schemas with type inference |
-| Tests | **Playwright** + **Vitest** | 29 E2E (8 spec files) + 78 unit (10 files) + 85 integration (7 files, real PostgreSQL) = 192 tests |
+| Tests | **Playwright** + **Vitest** | 32 E2E (9 spec files) + 126 unit (14 files) + 113 integration (11 files, real PostgreSQL) = 271 tests |
 | CI | **GitHub Actions** | Postgres service container → migrate → seed → lint → typecheck → build → unit tests with coverage thresholds → integration tests with coverage (dedicated `_test` database) → Playwright E2E |
-| AI (opt-in) | **OpenAI SDK / DeepSeek** | Natural-language task creation. Hidden unless `DEEPSEEK_API_KEY` is set |
+| AI (opt-in) | **Vercel AI SDK 7** + **DeepSeek** (mockable) | Streams 1–8 task drafts from free text for the user to review. Hidden unless `DEEPSEEK_API_KEY` is set or `AI_PROVIDER=mock`. Per-user Postgres quota |
 
 ---
 
@@ -209,19 +218,26 @@ pnpm db:seed
 pnpm dev
 ```
 
-> Set `DEEPSEEK_API_KEY` in `.env` to enable AI-powered task creation. The feature hides itself when the key is absent.
+### AI task drafting (optional)
+
+The **AI Create** dialog turns free text into 1–8 task drafts, streamed as they are generated. You can edit or deselect drafts, and nothing is created until you confirm; the selected drafts are then created in one transaction. The route is `POST /api/ai/draft-tasks`; design and trade-offs are in [ADR 0007](docs/adr/0007-ai-task-drafting.md).
+
+- **Enable:** set `DEEPSEEK_API_KEY` in `.env` (optional `AI_MODEL`, default `deepseek-chat`). The feature hides itself when neither a key nor the mock provider is configured.
+- **No key (dev/e2e):** set `AI_PROVIDER=mock` for a deterministic mock model. Playwright runs with it.
+- **Quota:** per user, `AI_REQUESTS_PER_HOUR` (default 20) and `AI_REQUESTS_PER_DAY` (default 100). Every admitted attempt counts, including failed ones; over the limit the API returns `429` with `Retry-After`.
+- **Evals:** `pnpm eval` runs 32 code-graded cases (9 categories) against the live model and needs `DEEPSEEK_API_KEY`; it exits 1 below `EVAL_MIN_PASS_RATE` (default 0.85). The `ai-eval` GitHub workflow (weekly, manual, and on AI-path PRs) needs a `DEEPSEEK_API_KEY` repository secret and skips cleanly without it. The harness itself is unit-tested offline in normal CI.
 
 ---
 
 ## Testing Strategy
 
-**192 tests**: 29 Playwright E2E tests (8 spec files) run against a real PostgreSQL instance with no mocks, plus 78 Vitest unit tests (10 files) and 85 Vitest integration tests (7 files) that run against a real PostgreSQL database.
+**271 tests**: 32 Playwright E2E tests (9 spec files) run against a real PostgreSQL instance (the AI flow uses the built-in mock model, so no key or network is needed), plus 126 Vitest unit tests (14 files) and 113 Vitest integration tests (11 files) that run against a real PostgreSQL database. In CI, Playwright runs in parallel with 2 workers.
 
 ```bash
-pnpm test:e2e        # Playwright E2E (29 tests, 8 specs)
-pnpm test:unit       # Vitest unit tests (78 tests, 10 files)
+pnpm test:e2e        # Playwright E2E (32 tests, 9 specs)
+pnpm test:unit       # Vitest unit tests (126 tests, 14 files)
 pnpm test:coverage   # Vitest with coverage report
-pnpm test:integration # Vitest integration tests against real PostgreSQL (85 tests, 7 files; needs `docker compose up -d`)
+pnpm test:integration # Vitest integration tests against real PostgreSQL (113 tests, 11 files; needs `docker compose up -d`)
 ```
 
 | Spec | Tests | Coverage |
@@ -234,10 +250,11 @@ pnpm test:integration # Vitest integration tests against real PostgreSQL (85 tes
 | `comment-flow.spec.ts` | 3 | Comment create/list; empty content rejection; unauthenticated 401 |
 | `task-ui.spec.ts` | 2 | Browser-driven task lifecycle through Server Actions; updates appear without reload (guards the Next 16.2 router bug) |
 | `workspace-ui.spec.ts` | 1 | Browser-driven workspace, project and member flows |
+| `ai-draft.spec.ts` | 3 | AI dialog with the mock model: stream → edit → deselect → create; empty selection; VIEWER has no button and gets 403 from the API |
 
 ### Integration tests
 
-`integration-tests/` (85 tests, 7 files) calls the `services/` layer directly against PostgreSQL, without the HTTP layer.
+`integration-tests/` (113 tests, 11 files) calls the `services/` layer directly against PostgreSQL, without the HTTP layer.
 
 - **Database guard:** tests use a dedicated database whose name must end in `_test` (`TEST_DATABASE_URL`, otherwise `DATABASE_URL` with `_test` appended). The suite creates, migrates and truncates that database automatically. A guard refuses to run against any database whose name does not end in `_test`.
 - **Coverage of `services/**`:** 93.8% statements, 90.8% branches, 92.1% functions, 95.7% lines. Thresholds are enforced in CI.
@@ -251,6 +268,10 @@ pnpm test:integration # Vitest integration tests against real PostgreSQL (85 tes
 | `task-listing.test.ts` | 13 | Task listing and filters |
 | `comments.test.ts` | 6 | Comment services |
 | `unique-constraint.test.ts` | 3 | Unique-constraint violations (P2002) map to 409 |
+| `ai-usage.test.ts` | 9 | AI quota: exact admission under concurrency, window expiry, per-user independence, completion ([ADR 0007](docs/adr/0007-ai-task-drafting.md)) |
+| `task-batch.test.ts` | 8 | Batch task creation: authz (VIEWER 403, non-member 404), atomic rollback, 1..8 bound, one ActivityLog row per task |
+| `ai-draft.test.ts` | 7 | AI draft service with fake models: usage SUCCEEDED/FAILED/ABORTED, early provider error, bad output, authz before quota |
+| `ai-draft-route.test.ts` | 4 | `POST /api/ai/draft-tasks`: 503 not configured, 400/404, `429` with `Retry-After`, mock stream |
 
 ```bash
 docker compose up -d      # PostgreSQL must be running
@@ -272,7 +293,7 @@ remote-task-board/
 │   │   ├── projects/[id]/
 │   │   └── tasks/
 │   ├── (auth)/             # Login, register (no sidebar)
-│   └── api/                # Route Handlers: public REST API (auth + Zod validation)
+│   └── api/                # Route Handlers: public REST API (auth + Zod validation) + streaming AI draft route
 ├── components/
 │   ├── ui/                 # shadcn/ui primitives
 │   ├── layout/             # AppShell, Sidebar, Header
@@ -281,11 +302,12 @@ remote-task-board/
 │   ├── task/               # TaskList, TaskForm, TaskFilters, TaskStatusControl
 │   └── comment/            # CommentList, CommentForm
 ├── actions/                # Server Actions (UI writes)
-├── lib/                    # Infrastructure: prisma, auth, env, constants, errors, error-mapping, action-result
-├── services/               # Business logic: auth, workspace, project, task, comment, activity
+├── lib/                    # Infrastructure: prisma, auth, env, constants, errors, error-mapping, action-result, ai/ (model, prompt, mock)
+├── services/               # Business logic: auth, workspace, project, task, comment, activity, ai, ai-usage
 ├── schemas/                # Zod input validation schemas
 ├── types/                  # Domain types (DTOs) + API response types
 ├── prisma/                 # Schema, migrations, seed
+├── evals/                  # AI eval cases, graders and runner (`pnpm eval`)
 ├── integration-tests/      # Vitest integration tests against real PostgreSQL (services layer)
 └── tests/                  # Playwright E2E specs
 ```

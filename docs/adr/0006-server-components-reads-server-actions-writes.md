@@ -1,6 +1,7 @@
 # 0006. Server Components for reads, Server Actions for UI writes, REST kept as the public API
 
 - Status: Accepted
+- Updated: 2026-12-14 — the AI parse route was replaced by the streaming draft route (0007)
 - Date: 2026-12-14
 
 ## Context
@@ -50,5 +51,5 @@ Negative / known limitations:
 - The `ActionResult` envelope differs from the REST `{ success, data | error }` shape, so clients see the same codes in two wrappers.
 - Revalidation is coarse: every mutation re-renders the current page tree, which is wasteful on large pages.
 - Server Actions are POST-only and serialised by Next.js per client, so they are not a general API; the REST routes remain for that.
-- Some client `fetch` calls remain by design: login, register, logout and the AI parse dialog still use `app/api/**`.
+- Some client `fetch` calls remain by design: login, register and logout still use `app/api/**`. The AI task-draft dialog also calls a route handler, `app/api/ai/draft-tasks`, because it needs a streamed response and real HTTP statuses (`429` with `Retry-After`, 502/503/504), which a Server Action cannot provide (0007).
 - The Next 16.2 router bug cost time to diagnose. It was fixed by upgrading `next` 16.2.4 -> 16.5.1 (reproduced in 15 of 15 production-build runs before, none after), and is guarded by `tests/task-ui.spec.ts`. The app depends on that fix staying in place.

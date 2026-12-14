@@ -44,7 +44,9 @@ enforcement, interactive UI, and automated testing.
 | **MEMBER** | Can create and edit tasks and projects. Can delete tasks they created. Can change status on tasks they are assigned to. Cannot manage members. |
 | **VIEWER** | Read-only access. Can see the Board and all Tasks but cannot create, update, or delete anything. Cannot manage members. _Avoid_: Observer, read-only user, spectator |
 | **Authorization Policy** | The set of rules that determines which actions each Role can perform. Implemented as pure functions (`canDeleteTask(role, creatorId, actorId)`, ...) in `lib/constants.ts` for task and comment rules, plus private helpers in the project and workspace services. Enforced in services, not in route handlers or actions. _Avoid_: Permission rules, ACL, access matrix |
-| **ActivityLog** | Records task events: `CREATED`, `STATUS_CHANGED`, `UPDATED`, `DELETED` (actor, action, from/to status where relevant, timestamp). Survives task deletion (see ADR 0003). |
+| **ActivityLog** | Records task events: `CREATED`, `STATUS_CHANGED`, `UPDATED`, `DELETED` (actor, action, from/to status where relevant, timestamp). Survives task deletion (see ADR 0003). Tasks created in a batch (from AI drafts) log one `CREATED` each. |
+| **AI draft** | A proposed task (title, description, priority, optional due date) generated from free text by the model. Untrusted until validated; nothing exists as a Task until the user edits, selects and confirms, and then 1..8 drafts are created in one transaction (ADR 0007). _Avoid_: AI task, suggestion |
+| **AI usage / quota** | `AiUsage` rows record each admitted AI request (metadata only, never prompt text). Per-user hourly and daily limits (`AI_REQUESTS_PER_HOUR` 20, `AI_REQUESTS_PER_DAY` 100) are checked after authorization; every admitted attempt counts, including failed ones; over the limit returns `429` with `Retry-After` (ADR 0007). |
 | **Session** | Server-side session record with 7-day expiry. Linked to `User` via `userId`. |
 
 ## Example Dialogues
@@ -89,16 +91,19 @@ Full records are in [docs/adr/](docs/adr/).
 | Session cleanup in auth mutations | Expired sessions are deleted on login/register, not on every request. | [0004](docs/adr/0004-expired-session-cleanup-in-auth-mutations.md) |
 | Service layer | Business rules and authorization live in `services/*.ts`; route handlers and Server Actions are thin adapters. | [0005](docs/adr/0005-service-layer-as-single-home-of-business-logic.md) |
 | Server Components + Server Actions | Reads in Server Components, UI writes as Server Actions (`ActionResult`/`runAction`), REST kept as the public API, one shared `mapError`. TanStack Query removed. | [0006](docs/adr/0006-server-components-reads-server-actions-writes.md) |
+| AI task drafting | Streamed structured drafts via the AI SDK; authz before quota; model output validated twice; Postgres per-user quota with an advisory lock; code-graded evals. | [0007](docs/adr/0007-ai-task-drafting.md) |
 | Task state machine | Transition map `VALID_TRANSITIONS` in `lib/constants.ts`, shared by services and the status control UI. | (in code) |
 
 ## Testing Philosophy
 
 - **E2E tests** (Playwright) run against a real PostgreSQL instance via GitHub
   Actions service container. No mocking of the database.
-- **Unit tests** (Vitest, 78 tests in 10 files) cover service layer logic, Zod schema
+- **Unit tests** (Vitest, 126 tests in 14 files) cover service layer logic, Zod schema
   validation, permission/state-machine constants, the error contract and Server Action wrappers.
-- **E2E tests** (29 tests in 8 specs) include API-level specs and browser-driven UI specs
-  (`tests/task-ui.spec.ts`, `tests/workspace-ui.spec.ts`).
+- **E2E tests** (32 tests in 9 specs) include API-level specs and browser-driven UI specs
+  (`tests/task-ui.spec.ts`, `tests/workspace-ui.spec.ts`, `tests/ai-draft.spec.ts`). The AI flow runs against the mock model (`AI_PROVIDER=mock`).
+- **Integration tests** (Vitest, 113 tests in 11 files) call services against a dedicated `_test` PostgreSQL database.
+- **AI evals** (`pnpm eval`, 32 code-graded cases) need a live key; the harness is unit-tested offline.
 - Tests use the same `test` accounts (`alice@test.com` / `bob@test.com`)
   seeded by `prisma/seed.ts`.
 - CI pipeline: Postgres service -> migrate -> seed -> lint -> typecheck -> build -> unit tests with coverage thresholds -> Playwright.
@@ -113,5 +118,5 @@ Full records are in [docs/adr/](docs/adr/).
 | [lib/action-result.ts](lib/action-result.ts) | `ActionResult` / `runAction` for Server Actions |
 | [actions/](actions/) | Server Actions (UI writes) |
 | [services/](services/) | Business logic and authorization |
-| [prisma/schema.prisma](prisma/schema.prisma) | Data model: 8 tables, 3 enums, relations |
+| [prisma/schema.prisma](prisma/schema.prisma) | Data model: 9 tables, 4 enums, relations |
 | [tests/](tests/) | Playwright E2E test specs |

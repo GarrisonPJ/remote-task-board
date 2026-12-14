@@ -41,6 +41,7 @@
 
 每项决策都以 ADR 记录了背景、备选方案和已知局限。
 
+- **AI 草稿在人工确认前都不可信**：模型输出经两次 schema 校验，授权先于按用户计数的 Postgres 配额（并发下精确），用户确认前不会创建任何任务。[ADR 0007](docs/adr/0007-ai-task-drafting.md)
 - **Server Components 读、Server Actions 写**：统一的读取路径与带校验的写入流水线；REST 保留为公开 API。[ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)
 - **统一错误契约**：一个 `mapError` 将 Zod、Prisma 与领域错误映射为 REST 与 Server Actions 共用的错误码。[ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)
 - **服务层掌握业务规则**：授权与业务逻辑集中在 `services/`，Route Handler 与 Action 只是薄适配层。[ADR 0005](docs/adr/0005-service-layer-as-single-home-of-business-logic.md)
@@ -103,6 +104,7 @@ graph TB
     subgraph API["🔌 适配层"]
         SA["Server Actions<br/>requireUser → Zod → 服务 → revalidate"]
         RH["Route Handlers（公开 REST API）<br/>requireUser → Zod → 服务"]
+        DT["POST /api/ai/draft-tasks<br/>流式 AI 草稿"]
         EM["mapError<br/>共享错误契约"]
     end
 
@@ -110,10 +112,12 @@ graph TB
         AS["Auth Service<br/>bcrypt + Session DB"]
         TS["Task Service<br/>状态机 + $transaction"]
         PS["Workspace / Project / Comment Service<br/>RBAC + 成员关系隔离"]
+        AIS["AI Service<br/>授权 → 配额 → 流式输出"]
+        MD["模型（DeepSeek 或 mock）"]
     end
 
     subgraph DB["🗄️ 数据层"]
-        PG[("PostgreSQL 16<br/>8 张表 · 3 个枚举<br/>级联删除")]
+        PG[("PostgreSQL 16<br/>9 张表 · 4 个枚举<br/>级联删除")]
         Prisma["Prisma 7<br/>关系过滤 · DTO 映射"]
     end
 
@@ -128,6 +132,11 @@ graph TB
     RH --> AS
     RH --> TS
     RH --> PS
+    CC --> DT
+    DT --> AIS
+    AIS --> TS
+    AIS --> MD
+    AIS --> Prisma
     TS --> Prisma
     PS --> Prisma
     AS --> Prisma
@@ -160,9 +169,9 @@ graph TB
 | UI | **Tailwind CSS v4** + **shadcn/ui** + **@base-ui/react** | CSS 变量设计令牌。完整暗色模式。尊重 `prefers-reduced-motion` |
 | 客户端状态 | 无（不使用客户端缓存库） | 服务端状态在服务端读取；筛选条件在 URL 中；状态/优先级控件使用 `useOptimistic` |
 | 校验 | **Zod v4** | 每个 Route Handler 与 Server Action 均做服务端输入校验。Schema 与 TypeScript 类型推导共享 |
-| 测试 | **Playwright** + **Vitest** | 29 个 E2E（8 个 spec）+ 78 个单元（10 个文件）+ 85 个集成（7 个文件，真实 PostgreSQL）= 192 个测试 |
+| 测试 | **Playwright** + **Vitest** | 32 个 E2E（9 个 spec）+ 126 个单元（14 个文件）+ 113 个集成（11 个文件，真实 PostgreSQL）= 271 个测试 |
 | CI | **GitHub Actions** | Postgres service container → migrate → seed → lint → typecheck → build → 单元测试（含覆盖率阈值）→ 集成测试（含覆盖率，独立 `_test` 数据库）→ Playwright E2E |
-| AI（可选） | **OpenAI SDK / DeepSeek** | 自然语言创建任务。未配置 `DEEPSEEK_API_KEY` 时自动隐藏 |
+| AI（可选） | **Vercel AI SDK 7** + **DeepSeek**（可 mock） | 由自由文本流式生成 1–8 个任务草稿供用户审阅。未配置 `DEEPSEEK_API_KEY` 且未设置 `AI_PROVIDER=mock` 时自动隐藏。按用户的 Postgres 配额 |
 
 ---
 
@@ -209,19 +218,26 @@ pnpm db:seed
 pnpm dev
 ```
 
-> 在 `.env` 中设置 `DEEPSEEK_API_KEY` 可启用 AI 自然语言创建任务功能。未配置时该功能自动隐藏。
+### AI 任务草稿（可选）
+
+**AI 创建**对话框把自由文本转成 1–8 个任务草稿，并边生成边流式显示。你可以编辑或取消勾选草稿，确认之前不会创建任何任务；确认后所选草稿在同一事务中批量创建。接口为 `POST /api/ai/draft-tasks`，设计与取舍见 [ADR 0007](docs/adr/0007-ai-task-drafting.md)。
+
+- **启用：** 在 `.env` 中设置 `DEEPSEEK_API_KEY`（可选 `AI_MODEL`，默认 `deepseek-chat`）。既无密钥也未启用 mock 提供方时，该功能自动隐藏。
+- **无密钥（开发/e2e）：** 设置 `AI_PROVIDER=mock` 使用确定性的 mock 模型，Playwright 即以此运行。
+- **配额：** 按用户计，`AI_REQUESTS_PER_HOUR`（默认 20）与 `AI_REQUESTS_PER_DAY`（默认 100）。每次被受理的请求都计数，包括失败的；超限时接口返回 `429` 并带 `Retry-After`。
+- **评测：** `pnpm eval` 用 32 个代码判分的用例（9 个类别）对真实模型评测，需要 `DEEPSEEK_API_KEY`；通过率低于 `EVAL_MIN_PASS_RATE`（默认 0.85）时以退出码 1 结束。`ai-eval` GitHub 工作流（每周、手动、以及涉及 AI 路径的 PR）需要名为 `DEEPSEEK_API_KEY` 的仓库 Secret，缺失时会干净地跳过。评测框架本身在常规 CI 中以离线单元测试覆盖。
 
 ---
 
 ## 测试策略
 
-**192 个测试**：29 个 Playwright E2E 测试（8 个 spec）基于真实 PostgreSQL 运行、零 Mock，另有 78 个 Vitest 单元测试（10 个文件）和 85 个 Vitest 集成测试（7 个文件），集成测试同样运行在真实 PostgreSQL 数据库上。
+**271 个测试**：32 个 Playwright E2E 测试（9 个 spec）基于真实 PostgreSQL 运行（AI 流程使用内置 mock 模型，无需密钥和网络），另有 126 个 Vitest 单元测试（14 个文件）和 113 个 Vitest 集成测试（11 个文件），集成测试同样运行在真实 PostgreSQL 数据库上。CI 中 Playwright 以 2 个 worker 并行运行。
 
 ```bash
-pnpm test:e2e        # Playwright E2E（29 个测试，8 个 spec）
-pnpm test:unit       # Vitest 单元测试（78 个测试，10 个文件）
+pnpm test:e2e        # Playwright E2E（32 个测试，9 个 spec）
+pnpm test:unit       # Vitest 单元测试（126 个测试，14 个文件）
 pnpm test:coverage   # Vitest + 覆盖率报告
-pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（85 个测试，7 个文件；需先执行 `docker compose up -d`）
+pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（113 个测试，11 个文件；需先执行 `docker compose up -d`）
 ```
 
 | Spec 文件 | 测试数 | 覆盖内容 |
@@ -234,10 +250,11 @@ pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（85 个
 | `comment-flow.spec.ts` | 3 | 评论创建/列表；空内容拒绝；未认证 401 |
 | `task-ui.spec.ts` | 2 | 通过 Server Actions 驱动浏览器完成任务全流程；更新无需刷新即可呈现（防范 Next 16.2 路由缓存缺陷） |
 | `workspace-ui.spec.ts` | 1 | 浏览器驱动的工作区、项目与成员流程 |
+| `ai-draft.spec.ts` | 3 | 使用 mock 模型的 AI 对话框：流式 → 编辑 → 取消勾选 → 创建；空选择；VIEWER 无按钮且 API 返回 403 |
 
 ### 集成测试
 
-`integration-tests/`（85 个测试，7 个文件）直接调用 `services/` 层，访问真实 PostgreSQL，不经过 HTTP 层。
+`integration-tests/`（113 个测试，11 个文件）直接调用 `services/` 层，访问真实 PostgreSQL，不经过 HTTP 层。
 
 - **数据库守卫：** 测试使用专用数据库，其名称必须以 `_test` 结尾（优先取 `TEST_DATABASE_URL`，否则取 `DATABASE_URL` 并追加 `_test`）。测试套件会自动创建、迁移并清空该数据库。守卫会拒绝对名称不以 `_test` 结尾的数据库运行。
 - **`services/**` 覆盖率：** 语句 93.8%、分支 90.8%、函数 92.1%、行 95.7%。CI 强制执行覆盖率阈值。
@@ -251,6 +268,10 @@ pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（85 个
 | `task-listing.test.ts` | 13 | 任务列表与筛选 |
 | `comments.test.ts` | 6 | 评论服务 |
 | `unique-constraint.test.ts` | 3 | 唯一约束冲突（P2002）映射为 409 |
+| `ai-usage.test.ts` | 9 | AI 配额：并发下精确受理、窗口过期、按用户独立、用量收尾（[ADR 0007](docs/adr/0007-ai-task-drafting.md)） |
+| `task-batch.test.ts` | 8 | 批量创建任务：授权（VIEWER 403、非成员 404）、原子回滚、1..8 上限、每个任务一条 ActivityLog |
+| `ai-draft.test.ts` | 7 | AI 草稿服务（假模型）：用量 SUCCEEDED/FAILED/ABORTED、提前的提供方错误、错误输出、授权先于配额 |
+| `ai-draft-route.test.ts` | 4 | `POST /api/ai/draft-tasks`：503 未配置、400/404、`429` 带 `Retry-After`、mock 流 |
 
 ```bash
 docker compose up -d      # 需先启动 PostgreSQL
@@ -272,7 +293,7 @@ remote-task-board/
 │   │   ├── projects/[id]/
 │   │   └── tasks/
 │   ├── (auth)/             # 登录、注册（无侧边栏）
-│   └── api/                # Route Handlers：公开 REST API（认证 + Zod 校验）
+│   └── api/                # Route Handlers：公开 REST API（认证 + Zod 校验）+ 流式 AI 草稿路由
 ├── components/
 │   ├── ui/                 # shadcn/ui 基础组件
 │   ├── layout/             # AppShell, Sidebar, Header
@@ -281,11 +302,12 @@ remote-task-board/
 │   ├── task/               # TaskList, TaskForm, TaskFilters, TaskStatusControl
 │   └── comment/            # CommentList, CommentForm
 ├── actions/                # Server Actions（UI 写操作）
-├── lib/                    # 基础设施：prisma, auth, env, constants, errors, error-mapping, action-result
-├── services/               # 业务逻辑：auth, workspace, project, task, comment, activity
+├── lib/                    # 基础设施：prisma, auth, env, constants, errors, error-mapping, action-result, ai/（模型、提示词、mock）
+├── services/               # 业务逻辑：auth, workspace, project, task, comment, activity, ai, ai-usage
 ├── schemas/                # Zod 输入校验 Schema
 ├── types/                  # 领域类型（DTO）+ API 响应类型
 ├── prisma/                 # Schema、迁移、种子数据
+├── evals/                  # AI 评测用例、判分器与运行器（`pnpm eval`）
 ├── integration-tests/      # 基于真实 PostgreSQL 的 Vitest 集成测试（services 层）
 └── tests/                  # Playwright E2E 测试
 ```
