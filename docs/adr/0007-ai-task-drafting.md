@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-14
 - Verified by: [`integration-tests/ai-usage.test.ts`](../../integration-tests/ai-usage.test.ts), [`integration-tests/ai-draft.test.ts`](../../integration-tests/ai-draft.test.ts), [`integration-tests/ai-draft-route.test.ts`](../../integration-tests/ai-draft-route.test.ts), [`integration-tests/task-batch.test.ts`](../../integration-tests/task-batch.test.ts), [`tests/ai-draft.spec.ts`](../../tests/ai-draft.spec.ts), [`evals/`](../../evals/)
+- Updated: 2026-12-15 — first live eval baseline: 32/32 on deepseek-chat (p50 820 ms, p95 2.4 s)
 
 ## Context
 
@@ -56,5 +57,5 @@ Negative / known limitations:
 - DeepSeek JSON mode does not enforce a strict schema, so conformance relies on the prompt, validation and evals rather than the provider.
 - The quota counts failed attempts by design, so a provider outage still consumes a user's allowance.
 - The mock provider code ships in the production bundle; it is opt-in through `AI_PROVIDER=mock` only.
-- Live evals need a paid API key, and no live run has been made yet, so there is no baseline and no measured model quality or latency.
+- Live evals need a paid API key. The first baseline (2026-12-15) is 32/32, so the suite is saturated and needs harder cases to keep discriminating model quality.
 - Advisory-lock admission serializes requests per user on the database; fine at this scale, not a design for very high request rates.

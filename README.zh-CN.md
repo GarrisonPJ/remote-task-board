@@ -268,6 +268,7 @@ claude mcp add --transport http remote-task-board http://localhost:3000/api/mcp 
 - **无密钥（开发/e2e）：** 设置 `AI_PROVIDER=mock` 使用确定性的 mock 模型，Playwright 即以此运行。
 - **配额：** 按用户计，`AI_REQUESTS_PER_HOUR`（默认 20）与 `AI_REQUESTS_PER_DAY`（默认 100）。每次被受理的请求都计数，包括失败的；超限时接口返回 `429` 并带 `Retry-After`。
 - **评测：** `pnpm eval` 用 32 个代码判分的用例（9 个类别）对真实模型评测，需要 `DEEPSEEK_API_KEY`；通过率低于 `EVAL_MIN_PASS_RATE`（默认 0.85）时以退出码 1 结束。`ai-eval` GitHub 工作流（每周、手动、以及涉及 AI 路径的 PR）需要名为 `DEEPSEEK_API_KEY` 的仓库 Secret，缺失时会干净地跳过。评测框架本身在常规 CI 中以离线单元测试覆盖。
+- **基线（2026-12-15，`deepseek-chat`，单次运行）：** 32/32 通过（100%），每个类别均为 100%。延迟 p50 820 ms，p95 2.4 s。总计约 20.2k tokens（每个用例约 600 输入与 32 输出）。这只是 32 个用例的一次运行；100% 的得分也意味着该套件已无法区分模型能力，因此下一步是加入更难的用例（含歧义或冲突的日期、长的多步目标）。
 
 ---
 

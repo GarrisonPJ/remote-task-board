@@ -268,6 +268,7 @@ The **AI Create** dialog turns free text into 1–8 task drafts, streamed as the
 - **No key (dev/e2e):** set `AI_PROVIDER=mock` for a deterministic mock model. Playwright runs with it.
 - **Quota:** per user, `AI_REQUESTS_PER_HOUR` (default 20) and `AI_REQUESTS_PER_DAY` (default 100). Every admitted attempt counts, including failed ones; over the limit the API returns `429` with `Retry-After`.
 - **Evals:** `pnpm eval` runs 32 code-graded cases (9 categories) against the live model and needs `DEEPSEEK_API_KEY`; it exits 1 below `EVAL_MIN_PASS_RATE` (default 0.85). The `ai-eval` GitHub workflow (weekly, manual, and on AI-path PRs) needs a `DEEPSEEK_API_KEY` repository secret and skips cleanly without it. The harness itself is unit-tested offline in normal CI.
+- **Baseline (2026-12-15, `deepseek-chat`, single run):** 32/32 passed (100%), every category 100%. Latency p50 820 ms, p95 2.4 s. About 20.2k tokens in total (≈600 input and ≈32 output per case). This is one run of 32 cases, and a 100% score means the suite no longer discriminates; harder cases (ambiguous or conflicting dates, long multi-step goals) are the next step.
 
 ---
 
