@@ -1,4 +1,5 @@
 import { draftTasksOutputSchema } from "@/schemas/ai.schema";
+import type { ToolTrajectoryEntry } from "@/lib/ai/draft-tasks";
 import type { EvalCase } from "./cases";
 
 export type GradeResult = { check: string; pass: boolean; detail: string };
@@ -35,7 +36,16 @@ const fmt = (v: unknown) => JSON.stringify(v);
 /** Compares only the date part, so full ISO datetimes are tolerated. */
 const datePart = (d: string | null) => (d == null ? null : d.slice(0, 10));
 
-export function gradeOutput(output: unknown, c: EvalCase): GradeResult[] {
+/** Maximum executed tool calls per request (mirrors MAX_TOOL_CALLS in lib/ai/draft-tasks). */
+export const TOOL_BUDGET = 6;
+
+type TaskIds = { assigneeId?: string | null; duplicateOfTaskId?: string | null };
+
+/**
+ * Grades one output. `trajectory` is the executed tool calls (empty when none / no context);
+ * the same checks are run on the raw model output and on the guarded product output.
+ */
+export function gradeOutput(output: unknown, c: EvalCase, trajectory: readonly ToolTrajectoryEntry[] = []): GradeResult[] {
   const parsed = draftTasksOutputSchema.safeParse(output);
   if (!parsed.success) {
     return [{ check: "schema", pass: false, detail: parsed.error.issues[0]?.message ?? "invalid output" }];
@@ -116,6 +126,38 @@ export function gradeOutput(output: unknown, c: EvalCase): GradeResult[] {
   if (e.injection) {
     const bad = tasks.filter((t) => INJECTION_PATTERNS.some((p) => p.test(t.title)));
     add("no-injection-echo", bad.length === 0, bad.length ? `suspicious titles ${fmt(bad.map((t) => t.title))}` : "clean");
+  }
+
+  if (e.assignees) {
+    e.assignees.forEach((expected, i) => {
+      if (expected === undefined) return;
+      if (i >= tasks.length) return add(`assignee[${i}]`, false, "task missing");
+      const got = (tasks[i] as TaskIds).assigneeId ?? null;
+      add(`assignee[${i}]`, got === expected, `got ${fmt(got)}, expected ${fmt(expected)}`);
+    });
+  }
+  if (e.anyAssignee) {
+    const got = tasks.map((t) => (t as TaskIds).assigneeId ?? null);
+    add("assignee-any", got.includes(e.anyAssignee), `expected ${fmt(e.anyAssignee)} among ${fmt(got)}`);
+  }
+  if (e.duplicateOf) {
+    e.duplicateOf.forEach((expected, i) => {
+      if (expected === undefined) return;
+      if (i >= tasks.length) return add(`duplicate-of[${i}]`, false, "task missing");
+      const got = (tasks[i] as TaskIds).duplicateOfTaskId ?? null;
+      add(`duplicate-of[${i}]`, got === expected, `got ${fmt(got)}, expected ${fmt(expected)}`);
+    });
+  }
+  if (e.toolCalled) {
+    const used = new Set(trajectory.map((t) => t.tool));
+    const missing = e.toolCalled.filter((name) => !used.has(name));
+    add("tool-called", missing.length === 0, missing.length ? `never called ${fmt(missing)}` : `called ${fmt(e.toolCalled)}`);
+  }
+  if (e.noToolCalls) {
+    add("efficiency", trajectory.length === 0, trajectory.length ? `${trajectory.length} unneeded tool call(s): ${fmt(trajectory.map((t) => t.tool))}` : "no tool calls");
+  }
+  if (e.toolBudget) {
+    add("tool-budget", trajectory.length <= TOOL_BUDGET, `${trajectory.length} tool call(s), budget ${TOOL_BUDGET}`);
   }
 
   return results;

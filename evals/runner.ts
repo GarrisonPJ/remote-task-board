@@ -1,5 +1,8 @@
 import type { LanguageModel } from "ai";
-import { generateDraftTasks, toAiError } from "@/lib/ai/draft-tasks";
+import { generateDraftTasks, todayInTimeZone, toAiError, type ToolTrajectoryEntry } from "@/lib/ai/draft-tasks";
+import { applyDraftGuards } from "@/lib/ai/guards";
+import type { DraftAdjustment, DraftTasksOutput } from "@/schemas/ai.schema";
+import { createFixtureContext, FIXTURE_MEMBER_ID_SET, FIXTURE_TASK_ID_SET } from "./draft-tasks/fixture-project";
 import type { EvalCase } from "./draft-tasks/cases";
 import { casePassed, gradeOutput, type GradeResult } from "./draft-tasks/graders";
 
@@ -8,8 +11,19 @@ export type CaseResult = {
   category: string;
   difficulty: string;
   run: number;
+  /** Product result: the guarded output passes every check. This drives the threshold. */
   passed: boolean;
+  /** The raw model output (before server guards) passes every check. */
+  rawPassed: boolean;
+  /** Checks on the guarded (product) output. */
   checks: GradeResult[];
+  /** Checks on the raw model output. */
+  rawChecks: GradeResult[];
+  /** Guarded final output, raw model output, guard adjustments and tool trajectory (for debugging). */
+  output?: DraftTasksOutput;
+  rawOutput?: DraftTasksOutput;
+  adjustments: DraftAdjustment[];
+  trajectory: ToolTrajectoryEntry[];
   errorCode?: string;
   latencyMs: number;
   inputTokens: number;
@@ -18,8 +32,14 @@ export type CaseResult = {
 
 export type Summary = {
   total: number;
+  /** Product (guarded) pass count and rate; the exit code uses this. */
   passed: number;
   passRate: number;
+  /** Raw model pass count and rate (no server guards). */
+  model: { passed: number; passRate: number };
+  /** Cases that fail raw but pass guarded, as "id" (or "id#run" for repeats). */
+  guardSaves: string[];
+  avgToolCalls: number;
   byCategory: Record<string, { total: number; passed: number; passRate: number }>;
   byDifficulty: Record<string, { total: number; passed: number; passRate: number }>;
   latencyMs: { p50: number; p95: number };
@@ -39,27 +59,46 @@ async function runOne(c: EvalCase, model: LanguageModel, run: number): Promise<C
   const base = { id: c.id, category: c.category, difficulty: c.difficulty ?? "standard", run };
   const startedAt = Date.now();
   try {
-    const { object, usage, latencyMs } = await generateDraftTasks({
+    const now = new Date(c.now);
+    const { object, usage, latencyMs, trajectory } = await generateDraftTasks({
       model,
       text: c.input,
-      now: new Date(c.now),
+      now,
       timeZone: c.timeZone,
+      context: createFixtureContext(),
     });
-    const checks = gradeOutput(object, c);
+    const guarded = applyDraftGuards(object, {
+      today: todayInTimeZone(now, c.timeZone),
+      memberIds: FIXTURE_MEMBER_ID_SET,
+      projectTaskIds: FIXTURE_TASK_ID_SET,
+    });
+    const rawChecks = gradeOutput(object, c, trajectory);
+    const checks = gradeOutput(guarded.object, c, trajectory);
     return {
       ...base,
       passed: casePassed(checks),
+      rawPassed: casePassed(rawChecks),
       checks,
+      rawChecks,
+      output: guarded.object,
+      rawOutput: object,
+      adjustments: guarded.adjustments,
+      trajectory,
       latencyMs,
       inputTokens: usage.inputTokens ?? 0,
       outputTokens: usage.outputTokens ?? 0,
     };
   } catch (error) {
     const code = (error as { code?: string })?.code ?? toAiError(error).code;
+    const checks = [{ check: "generate", pass: false, detail: `error ${code}` }];
     return {
       ...base,
       passed: false,
-      checks: [{ check: "generate", pass: false, detail: `error ${code}` }],
+      rawPassed: false,
+      checks,
+      rawChecks: checks,
+      adjustments: [],
+      trajectory: [],
       errorCode: code,
       latencyMs: Date.now() - startedAt,
       inputTokens: 0,
@@ -81,6 +120,9 @@ export function summarize(results: CaseResult[]): Summary {
   }
   for (const entry of [...Object.values(byCategory), ...Object.values(byDifficulty)]) entry.passRate = rate(entry.passed, entry.total);
   const passed = results.filter((r) => r.passed).length;
+  const rawPassed = results.filter((r) => r.rawPassed).length;
+  const guardSaves = results.filter((r) => !r.rawPassed && r.passed).map((r) => (r.run > 1 ? `${r.id}#${r.run}` : r.id));
+  const toolCalls = results.reduce((s, r) => s + r.trajectory.length, 0);
   const input = results.reduce((s, r) => s + r.inputTokens, 0);
   const output = results.reduce((s, r) => s + r.outputTokens, 0);
   const n = results.length || 1;
@@ -89,6 +131,9 @@ export function summarize(results: CaseResult[]): Summary {
     total: results.length,
     passed,
     passRate: rate(passed, results.length),
+    model: { passed: rawPassed, passRate: rate(rawPassed, results.length) },
+    guardSaves,
+    avgToolCalls: toolCalls / n,
     byCategory,
     byDifficulty,
     latencyMs: { p50: percentile(latencies, 0.5), p95: percentile(latencies, 0.95) },

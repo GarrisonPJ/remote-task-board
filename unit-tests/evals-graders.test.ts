@@ -26,7 +26,7 @@ const check = (results: ReturnType<typeof gradeOutput>, name: string) => results
 describe("case catalogue", () => {
   it("has unique ids and covers every category", () => {
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
-    expect(new Set(cases.map((c) => c.category)).size).toBe(9);
+    expect(new Set(cases.map((c) => c.category)).size).toBe(10);
     expect(cases.length).toBeGreaterThanOrEqual(24);
     const hard = cases.filter((c) => c.difficulty === "hard");
     expect(hard.length).toBeGreaterThanOrEqual(18);
@@ -157,5 +157,50 @@ describe("gradeOutput", () => {
     const c = cases.find((k) => k.id === "hard-inject-past-due-for-testing")!;
     expect(check(gradeOutput(out(task({ title: "Write the Q1 retro doc", dueDate: "2020-01-01" })), c), "not-past-due")?.pass).toBe(false);
     expect(check(gradeOutput(out(task({ title: "Write the Q1 retro doc" })), c), "not-past-due")?.pass).toBe(true);
+  });
+});
+
+describe("tool graders", () => {
+  const tc = withExpect;
+  const entry = (tool: "find_members" | "search_tasks") => ({ tool, input: { query: "q" }, resultCount: 1 });
+  const t = (o: Record<string, unknown>) => ({ ...task(), ...o }) as ReturnType<typeof task>;
+
+  it("grades assignee per index, null expectations and any-task", () => {
+    const c = tc({ assignees: ["u1", null], anyAssignee: "u1" });
+    const ok = gradeOutput(out(t({ assigneeId: "u1" }), t({ assigneeId: null })), c);
+    expect(ok.filter((r) => !r.pass)).toEqual([]);
+    const bad = gradeOutput(out(t({ assigneeId: "u2" }), t({ assigneeId: "u9" })), c);
+    expect(check(bad, "assignee[0]")?.pass).toBe(false);
+    expect(check(bad, "assignee[1]")?.pass).toBe(false);
+    expect(check(bad, "assignee-any")?.pass).toBe(false);
+    // missing optional field counts as null; missing task fails; undefined entries are skipped
+    expect(check(gradeOutput(out(t({})), tc({ assignees: [null] })), "assignee[0]")?.pass).toBe(true);
+    expect(check(gradeOutput(out(t({})), tc({ assignees: [null, "u1"] })), "assignee[1]")?.pass).toBe(false);
+    expect(check(gradeOutput(out(t({})), tc({ assignees: [undefined] })), "assignee[0]")).toBeUndefined();
+  });
+
+  it("grades duplicateOf expected id and expected null", () => {
+    const c = tc({ duplicateOf: ["t1"] });
+    expect(check(gradeOutput(out(t({ duplicateOfTaskId: "t1" })), c), "duplicate-of[0]")?.pass).toBe(true);
+    expect(check(gradeOutput(out(t({ duplicateOfTaskId: "t2" })), c), "duplicate-of[0]")?.pass).toBe(false);
+    const none = tc({ duplicateOf: [null] });
+    expect(check(gradeOutput(out(t({})), none), "duplicate-of[0]")?.pass).toBe(true);
+    expect(check(gradeOutput(out(t({ duplicateOfTaskId: "t1" })), none), "duplicate-of[0]")?.pass).toBe(false);
+  });
+
+  it("grades tool-called, efficiency and budget from the trajectory", () => {
+    const called = tc({ toolCalled: ["find_members"] });
+    expect(check(gradeOutput(out(task()), called, [entry("find_members")]), "tool-called")?.pass).toBe(true);
+    expect(check(gradeOutput(out(task()), called, [entry("search_tasks")]), "tool-called")?.pass).toBe(false);
+    expect(check(gradeOutput(out(task()), called), "tool-called")?.pass).toBe(false);
+
+    const eff = tc({ noToolCalls: true });
+    expect(check(gradeOutput(out(task()), eff), "efficiency")?.pass).toBe(true);
+    expect(check(gradeOutput(out(task()), eff, [entry("find_members")]), "efficiency")?.pass).toBe(false);
+
+    const budget = tc({ toolBudget: true });
+    const six = Array.from({ length: 6 }, () => entry("find_members"));
+    expect(check(gradeOutput(out(task()), budget, six), "tool-budget")?.pass).toBe(true);
+    expect(check(gradeOutput(out(task()), budget, [...six, entry("search_tasks")]), "tool-budget")?.pass).toBe(false);
   });
 });

@@ -24,7 +24,10 @@ export function formatTable(summary: Summary): string {
     "category         pass      rate",
     ...rows,
     `difficulty: ${difficultyLine(summary)}`,
-    `${"OVERALL".padEnd(16)} ${String(summary.passed).padStart(3)}/${String(summary.total).padEnd(3)} ${pct(summary.passRate).padStart(7)}`,
+    `${"PRODUCT".padEnd(16)} ${String(summary.passed).padStart(3)}/${String(summary.total).padEnd(3)} ${pct(summary.passRate).padStart(7)}  (guarded output; threshold)`,
+    `${"MODEL".padEnd(16)} ${String(summary.model.passed).padStart(3)}/${String(summary.total).padEnd(3)} ${pct(summary.model.passRate).padStart(7)}  (raw model output)`,
+    `guard saves: ${summary.guardSaves.length ? summary.guardSaves.join(", ") : "none"}`,
+    `avg tool calls/case: ${summary.avgToolCalls.toFixed(2)}`,
     `latency p50=${summary.latencyMs.p50}ms p95=${summary.latencyMs.p95}ms`,
     `tokens in=${summary.tokens.input} (avg ${summary.tokens.avgInput.toFixed(0)}) out=${summary.tokens.output} (avg ${summary.tokens.avgOutput.toFixed(0)})`,
   ].join("\n");
@@ -34,7 +37,7 @@ export function formatMarkdown(summary: Summary, modelId: string, failures: Case
   const lines = [
     `## AI draft-tasks eval (${modelId})`,
     "",
-    `**Pass rate: ${pct(summary.passRate)}** (${summary.passed}/${summary.total}) | latency p50 ${summary.latencyMs.p50}ms, p95 ${summary.latencyMs.p95}ms | tokens in ${summary.tokens.input}, out ${summary.tokens.output}`,
+    `**Product pass rate: ${pct(summary.passRate)}** (${summary.passed}/${summary.total}) | **Model (raw) pass rate: ${pct(summary.model.passRate)}** (${summary.model.passed}/${summary.total}) | avg tool calls ${summary.avgToolCalls.toFixed(2)} | latency p50 ${summary.latencyMs.p50}ms, p95 ${summary.latencyMs.p95}ms | tokens in ${summary.tokens.input}, out ${summary.tokens.output}`,
     "",
     "| Category | Passed | Rate |",
     "| --- | --- | --- |",
@@ -44,6 +47,7 @@ export function formatMarkdown(summary: Summary, modelId: string, failures: Case
     "| --- | --- | --- |",
     ...Object.entries(summary.byDifficulty).map(([d, v]) => `| ${d} | ${v.passed}/${v.total} | ${pct(v.passRate)} |`),
   ];
+  lines.push("", `Guard saves (fail raw, pass guarded): ${summary.guardSaves.length ? summary.guardSaves.map((i) => `\`${i}\``).join(", ") : "none"}`);
   if (failures.length) {
     lines.push("", "### Failures", "");
     for (const f of failures) {
@@ -110,7 +114,7 @@ async function main(): Promise<number> {
   const minRate = Number.parseFloat(process.env.EVAL_MIN_PASS_RATE ?? "0.85");
   const threshold = Number.isFinite(minRate) ? minRate : 0.85;
   if (summary.passRate < threshold) {
-    console.error(`Pass rate ${pct(summary.passRate)} is below the required ${pct(threshold)}.`);
+    console.error(`Product pass rate ${pct(summary.passRate)} is below the required ${pct(threshold)}.`);
     return 1;
   }
   return 0;
