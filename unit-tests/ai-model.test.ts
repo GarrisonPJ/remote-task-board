@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDraftModel, isAiConfigured } from "@/lib/ai/model";
+import { getDraftModel, isAiConfigured, structuredOutputMode } from "@/lib/ai/model";
 import { generateDraftTasks } from "@/lib/ai/draft-tasks";
 import { mockDraftJson } from "@/lib/ai/mock-model";
 import { aiReasoningEffort, aiTimeoutMs } from "@/lib/env";
@@ -11,6 +11,7 @@ const VARS = [
   "AI_API_KEY",
   "AI_REASONING_EFFORT",
   "AI_TIMEOUT_MS",
+  "AI_STRUCTURED_OUTPUT",
   "DEEPSEEK_API_KEY",
 ];
 
@@ -176,5 +177,62 @@ describe("openai-compatible request wiring (stubbed fetch, no network)", () => {
     stubFetch({ reasoning_content: "Let me think { not json }", content: mockDraftJson("one task") });
     const r = await generateDraftTasks({ text: "one task", now, model: getDraftModel().model });
     expect(r.object.tasks.length).toBeGreaterThan(0);
+  });
+
+  describe("AI_STRUCTURED_OUTPUT", () => {
+    const context = { findMembers: async () => [], searchTasks: async () => [] };
+    async function body(withTools: boolean) {
+      const bodies = stubFetch({ content: mockDraftJson("one task") });
+      await generateDraftTasks({
+        text: "one task",
+        now,
+        model: getDraftModel().model,
+        ...(withTools ? { context } : {}),
+      });
+      return bodies[0] as { response_format?: { type: string }; tools?: unknown[]; messages: { role: string; content: string }[] };
+    }
+
+    it("default is auto: json_schema without tools, schema-in-prompt (no response_format) with tools", async () => {
+      localEnv();
+      expect(structuredOutputMode()).toBe("auto");
+      expect((await body(false)).response_format?.type).toBe("json_schema");
+      const withTools = await body(true);
+      expect(withTools.tools?.length).toBeGreaterThan(0);
+      expect(withTools.response_format).toBeUndefined();
+      expect(withTools.messages[0].role).toBe("system");
+      expect(withTools.messages[0].content).toContain("JSON Schema");
+      expect(withTools.messages[0].content).toContain("tasks");
+    });
+
+    it("json_schema forces response_format even with tools", async () => {
+      localEnv({ AI_STRUCTURED_OUTPUT: "json_schema" });
+      const b = await body(true);
+      expect(b.response_format?.type).toBe("json_schema");
+      expect(b.tools?.length).toBeGreaterThan(0);
+    });
+
+    it("json_object sends json_object with and without tools", async () => {
+      localEnv({ AI_STRUCTURED_OUTPUT: "json_object" });
+      expect((await body(false)).response_format?.type).toBe("json_object");
+      expect((await body(true)).response_format?.type).toBe("json_object");
+    });
+
+    it("prompt never sends response_format, even without tools", async () => {
+      localEnv({ AI_STRUCTURED_OUTPUT: "prompt" });
+      const b = await body(false);
+      expect(b.response_format).toBeUndefined();
+      expect(b.messages[0].content).toContain("JSON Schema");
+    });
+
+    it("rejects an unknown value with 503", () => {
+      localEnv({ AI_STRUCTURED_OUTPUT: "bogus" });
+      expect(() => getDraftModel()).toThrowError(expect.objectContaining({ code: "AI_NOT_CONFIGURED", statusCode: 503 }));
+    });
+
+    it("DeepSeek path ignores AI_STRUCTURED_OUTPUT", () => {
+      vi.stubEnv("DEEPSEEK_API_KEY", "sk-x");
+      vi.stubEnv("AI_STRUCTURED_OUTPUT", "bogus");
+      expect(getDraftModel().modelId).toBe("deepseek-chat");
+    });
   });
 });
