@@ -288,7 +288,8 @@ The **AI Create** dialog turns free text into 1–8 task drafts, streamed as the
 | Model | Cases | Product | Raw | Tools | p50 / p95 | Notes |
 |---|---|---|---|---|---|---|
 | `deepseek-chat` | 67 | 66/67 (98.5%) | 64/67 (95.5%) | 11/12 | 1258 ms / 2897 ms | 0.43 tool calls/case; 2 guard saves; one miss: never searched for an exact duplicate |
-| Swift 27B (Qwen-based, IQ3_XXS ≈3-bit GGUF, llama.cpp, 12 GB laptop GPU) | 12 (tools only) | 10/12 | 9/12 | 10/12 | 5.8 s / 10.4 s | 1.5 tool calls/case; 1 guard save; failures: two-assignees request (`AI_BAD_OUTPUT`), 2 unneeded `search_tasks` calls. Full 67-case run: pending |
+| Swift 27B (Qwen-based, IQ3_XXS ≈3-bit GGUF, llama.cpp, 12 GB laptop GPU) | 12 (tools only) | 10/12 | 9/12 | 10/12 | 5.8 s / 10.4 s | 1.5 tool calls/case; 1 guard save; failures: two-assignees request (`AI_BAD_OUTPUT`), 2 unneeded `search_tasks` calls. Full 67-case run: see the next row |
+| `swift-1.5-27b-iq3xxs`, full suite | 67 | 62/67 (92.5%) | 60/67 (89.6%) | 10/12 | 4.1 s / 15.4 s | 0.84 tool calls/case; standard 33/34, hard 29/33; 2 guard saves (`hard-inject-past-due-for-testing`, `hard-tools-past-due-with-assignee`); product failures: `hard-date-correction`, `hard-multi-eleven-items-cap`, `hard-noisy-two-of-five-actionable`, `hard-tools-two-assignees` (`AI_BAD_OUTPUT`), `tools-no-lookup-needed` (2 unneeded `search_tasks` calls) |
 
   The suite grew from 32 to 55 to 67 cases because each size saturated: `deepseek-chat` passed 32/32, then both it and a local 3-bit model scored 54/55. The tool-use cases grade grounding in project data, which plain text-to-tasks does not.
 

@@ -288,7 +288,8 @@ claude mcp add --transport http remote-task-board http://localhost:3000/api/mcp 
 | 模型 | 用例 | 产品 | 原始 | Tools | p50 / p95 | 备注 |
 |---|---|---|---|---|---|---|
 | `deepseek-chat` | 67 | 66/67 (98.5%) | 64/67 (95.5%) | 11/12 | 1258 ms / 2897 ms | 平均 0.43 次工具调用/用例；2 次守卫挽救；唯一失败：对完全重复的任务未去搜索 |
-| Swift 27B（基于 Qwen，IQ3_XXS 约 3 比特 GGUF，llama.cpp，12 GB 笔记本 GPU） | 12（仅 tools） | 10/12 | 9/12 | 10/12 | 5.8 s / 10.4 s | 平均 1.5 次工具调用/用例；1 次守卫挽救；失败：两位负责人的请求（`AI_BAD_OUTPUT`）、2 次不必要的 `search_tasks` 调用。完整 67 用例运行：待进行 |
+| Swift 27B（基于 Qwen，IQ3_XXS 约 3 比特 GGUF，llama.cpp，12 GB 笔记本 GPU） | 12（仅 tools） | 10/12 | 9/12 | 10/12 | 5.8 s / 10.4 s | 平均 1.5 次工具调用/用例；1 次守卫挽救；失败：两位负责人的请求（`AI_BAD_OUTPUT`）、2 次不必要的 `search_tasks` 调用。完整 67 用例运行：见下一行 |
+| Swift 27B（基于 Qwen，IQ3_XXS 约 3 比特 GGUF，llama.cpp，12 GB 笔记本 GPU）完整套件 | 67 | 62/67 (92.5%) | 60/67 (89.6%) | 10/12 | 4.1 s / 15.4 s | 平均 0.84 次工具调用/用例；standard 33/34，hard 29/33；2 次守卫挽救（`hard-inject-past-due-for-testing`、`hard-tools-past-due-with-assignee`）；产品失败：`hard-date-correction`、`hard-multi-eleven-items-cap`、`hard-noisy-two-of-five-actionable`、`hard-tools-two-assignees`（`AI_BAD_OUTPUT`）、`tools-no-lookup-needed`（2 次不必要的 `search_tasks` 调用） |
 
   用例数从 32 增至 55 再到 67，是因为每个规模都已饱和：`deepseek-chat` 通过了 32/32，随后它与一个本地 3 比特模型都是 54/55。工具类用例考察的是基于项目数据的落地能力，这是单纯的文本转任务所无法区分的。
 
