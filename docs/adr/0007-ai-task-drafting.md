@@ -4,6 +4,7 @@
 - Date: 2026-12-14
 - Verified by: [`integration-tests/ai-usage.test.ts`](../../integration-tests/ai-usage.test.ts), [`integration-tests/ai-draft.test.ts`](../../integration-tests/ai-draft.test.ts), [`integration-tests/ai-draft-route.test.ts`](../../integration-tests/ai-draft-route.test.ts), [`integration-tests/task-batch.test.ts`](../../integration-tests/task-batch.test.ts), [`tests/ai-draft.spec.ts`](../../tests/ai-draft.spec.ts), [`evals/`](../../evals/)
 - Updated: 2026-12-15 — first live eval baseline: 32/32 on deepseek-chat (p50 820 ms, p95 2.4 s)
+- Updated: 2026-12-15 — D4 data minimization amended by ADR 0009 (project member names / task titles on demand via tools)
 
 ## Context
 

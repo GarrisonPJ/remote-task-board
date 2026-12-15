@@ -42,6 +42,7 @@
 每项决策都以 ADR 记录了背景、备选方案和已知局限。
 
 - **带个人访问令牌的 MCP 服务**：`/api/mcp` 只接受哈希存储、会过期、可撤销的 Bearer 令牌（默认只读）；工具复用服务层，隔离与角色规则不变，且没有删除类工具。[ADR 0008](docs/adr/0008-mcp-server.md)
+- **带确定性守卫的工具增强草稿**：模型可调用两个只读、限定项目范围的工具（成员、未完成任务）；服务端守卫对每个草稿清除过去的截止日期以及项目外的负责人/重复指向；评测同时对原始输出与守卫后的输出判分。[ADR 0009](docs/adr/0009-tool-augmented-drafting.md)
 - **AI 草稿在人工确认前都不可信**：模型输出经两次 schema 校验，授权先于按用户计数的 Postgres 配额（并发下精确），用户确认前不会创建任何任务。[ADR 0007](docs/adr/0007-ai-task-drafting.md)
 - **Server Components 读、Server Actions 写**：统一的读取路径与带校验的写入流水线；REST 保留为公开 API。[ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)
 - **统一错误契约**：一个 `mapError` 将 Zod、Prisma 与领域错误映射为 REST 与 Server Actions 共用的错误码。[ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)
@@ -178,10 +179,10 @@ graph TB
 | UI | **Tailwind CSS v4** + **shadcn/ui** + **@base-ui/react** | CSS 变量设计令牌。完整暗色模式。尊重 `prefers-reduced-motion` |
 | 客户端状态 | 无（不使用客户端缓存库） | 服务端状态在服务端读取；筛选条件在 URL 中；状态/优先级控件使用 `useOptimistic` |
 | 校验 | **Zod v4** | 每个 Route Handler 与 Server Action 均做服务端输入校验。Schema 与 TypeScript 类型推导共享 |
-| 测试 | **Playwright** + **Vitest** | 33 个 E2E（10 个 spec）+ 134 个单元（15 个文件）+ 139 个集成（14 个文件，真实 PostgreSQL）= 306 个测试 |
+| 测试 | **Playwright** + **Vitest** | 34 个 E2E（10 个 spec）+ 197 个单元（18 个文件）+ 149 个集成（15 个文件，真实 PostgreSQL）= 380 个测试 |
 | MCP | **@modelcontextprotocol/sdk**（1.32） | 在 `/api/mcp` 提供远程 MCP 服务，使用 SDK 的 web 标准 Streamable HTTP 传输，无状态，JSON 响应 |
 | CI | **GitHub Actions** | Postgres service container → migrate → seed → lint → typecheck → build → 单元测试（含覆盖率阈值）→ 集成测试（含覆盖率，独立 `_test` 数据库）→ Playwright E2E |
-| AI（可选） | **Vercel AI SDK 7** + **DeepSeek**（可 mock） | 由自由文本流式生成 1–8 个任务草稿供用户审阅。未配置 `DEEPSEEK_API_KEY` 且未设置 `AI_PROVIDER=mock` 时自动隐藏。按用户的 Postgres 配额 |
+| AI（可选） | **Vercel AI SDK 7** + **DeepSeek**（可 mock） | 由自由文本流式生成 1–8 个任务草稿供用户审阅，带只读的项目工具与服务端守卫，并支持本地 OpenAI 兼容模型。未配置 `DEEPSEEK_API_KEY`、`AI_PROVIDER=openai-compatible` 或 `AI_PROVIDER=mock` 时自动隐藏。按用户的 Postgres 配额 |
 
 ---
 
@@ -264,23 +265,44 @@ claude mcp add --transport http remote-task-board http://localhost:3000/api/mcp 
 
 **AI 创建**对话框把自由文本转成 1–8 个任务草稿，并边生成边流式显示。你可以编辑或取消勾选草稿，确认之前不会创建任何任务；确认后所选草稿在同一事务中批量创建。接口为 `POST /api/ai/draft-tasks`，设计与取舍见 [ADR 0007](docs/adr/0007-ai-task-drafting.md)。
 
-- **启用：** 在 `.env` 中设置 `DEEPSEEK_API_KEY`（可选 `AI_MODEL`，默认 `deepseek-chat`）。既无密钥也未启用 mock 提供方时，该功能自动隐藏。
+- **工具：** 生成草稿时，模型可调用 `find_members`（最多 5 个本项目所在工作区成员的 `{id, name}`，绝不含邮箱）和 `search_tasks`（同一项目最多 10 个未完成任务的 `{id, title, status}`）。预算：4 步、6 次工具调用，最后一步强制作答。
+- **守卫：** 对每个流式输出的草稿，服务端清除过去的截止日期、工作区之外的负责人和项目之外的重复指向，并把每处改动记为一条 adjustment。流是只追加的，且只包含已经过守卫的草稿。
+- **对话框中的负责人与重复提示：** 每个草稿行有可编辑的负责人下拉框，请求中提到某人时会预选。"可能与……重复"标记（标题读自数据库，而非来自模型）会让该行默认不勾选。简短提示会列出守卫所做的调整。批量创建会像单个任务创建一样校验每个负责人。
+- **数据最小化：** 模型只能看到同一项目的成员姓名和任务标题/状态，并且只有在它通过工具请求时才可见（[ADR 0009](docs/adr/0009-tool-augmented-drafting.md)，修订 ADR 0007）。
+- **启用：** 在 `.env` 中设置 `DEEPSEEK_API_KEY`（可选 `AI_MODEL`，默认 `deepseek-chat`）。未配置任何提供方时，该功能自动隐藏。
 - **无密钥（开发/e2e）：** 设置 `AI_PROVIDER=mock` 使用确定性的 mock 模型，Playwright 即以此运行。
+- **本地或其他 OpenAI 兼容服务**（如 llama.cpp `llama-server`；显式设置的 `AI_PROVIDER` 始终优先于 DeepSeek 密钥）：
+
+| 变量 | 含义 |
+|---|---|
+| `AI_PROVIDER` | `openai-compatible`（另有 `mock`、`deepseek`） |
+| `AI_BASE_URL`、`AI_MODEL`、`AI_API_KEY` | 服务地址、模型 ID、可选密钥 |
+| `AI_REASONING_EFFORT` | 面向思考型模型：`none`（默认）、`low`、`medium`、`xhigh`；`high` 会被拒绝 |
+| `AI_TIMEOUT_MS` | 调用总超时，默认 30000，限制在 5000..180000 |
+| `AI_STRUCTURED_OUTPUT` | `auto`（默认）、`json_schema`、`json_object`、`prompt`。提供工具时 `auto` 会把 schema 放进提示词，因为 llama.cpp 会拒绝 `response_format` 与工具同时使用 |
+
 - **配额：** 按用户计，`AI_REQUESTS_PER_HOUR`（默认 20）与 `AI_REQUESTS_PER_DAY`（默认 100）。每次被受理的请求都计数，包括失败的；超限时接口返回 `429` 并带 `Retry-After`。
-- **评测：** `pnpm eval` 用 32 个代码判分的用例（9 个类别）对真实模型评测，需要 `DEEPSEEK_API_KEY`；通过率低于 `EVAL_MIN_PASS_RATE`（默认 0.85）时以退出码 1 结束。`ai-eval` GitHub 工作流（每周、手动、以及涉及 AI 路径的 PR）需要名为 `DEEPSEEK_API_KEY` 的仓库 Secret，缺失时会干净地跳过。评测框架本身在常规 CI 中以离线单元测试覆盖。
-- **基线（2026-12-15，`deepseek-chat`，单次运行）：** 32/32 通过（100%），每个类别均为 100%。延迟 p50 820 ms，p95 2.4 s。总计约 20.2k tokens（每个用例约 600 输入与 32 输出）。这只是 32 个用例的一次运行；100% 的得分也意味着该套件已无法区分模型能力，因此下一步是加入更难的用例（含歧义或冲突的日期、长的多步目标）。
+- **评测：** `pnpm eval` 用 67 个代码判分的用例（10 个类别，其中 12 个 `tools` 用例基于固定的夹具项目）对真实模型评测，需要已配置的模型提供方；通过率低于 `EVAL_MIN_PASS_RATE`（默认 0.85）时以退出码 1 结束。每个用例都会对模型原始输出和经守卫的产品输出分别判分，门槛使用产品结果。`ai-eval` GitHub 工作流（每周、手动、以及涉及 AI 路径的 PR）需要名为 `DEEPSEEK_API_KEY` 的仓库 Secret，缺失时会干净地跳过。评测框架本身在常规 CI 中以离线单元测试覆盖。
+- **结果（2026-12-15，单次运行）：**
+
+| 模型 | 用例 | 产品 | 原始 | Tools | p50 / p95 | 备注 |
+|---|---|---|---|---|---|---|
+| `deepseek-chat` | 67 | 66/67 (98.5%) | 64/67 (95.5%) | 11/12 | 1258 ms / 2897 ms | 平均 0.43 次工具调用/用例；2 次守卫挽救；唯一失败：对完全重复的任务未去搜索 |
+| Swift 27B（基于 Qwen，IQ3_XXS 约 3 比特 GGUF，llama.cpp，12 GB 笔记本 GPU） | 12（仅 tools） | 10/12 | 9/12 | 10/12 | 5.8 s / 10.4 s | 平均 1.5 次工具调用/用例；1 次守卫挽救；失败：两位负责人的请求（`AI_BAD_OUTPUT`）、2 次不必要的 `search_tasks` 调用。完整 67 用例运行：待进行 |
+
+  用例数从 32 增至 55 再到 67，是因为每个规模都已饱和：`deepseek-chat` 通过了 32/32，随后它与一个本地 3 比特模型都是 54/55。工具类用例考察的是基于项目数据的落地能力，这是单纯的文本转任务所无法区分的。
 
 ---
 
 ## 测试策略
 
-**306 个测试**：33 个 Playwright E2E 测试（10 个 spec）基于真实 PostgreSQL 运行（AI 流程使用内置 mock 模型，无需密钥和网络），另有 134 个 Vitest 单元测试（15 个文件）和 139 个 Vitest 集成测试（14 个文件），集成测试同样运行在真实 PostgreSQL 数据库上。CI 中 Playwright 以 2 个 worker 并行运行。
+**380 个测试**：34 个 Playwright E2E 测试（10 个 spec）基于真实 PostgreSQL 运行（AI 流程使用内置 mock 模型，无需密钥和网络），另有 197 个 Vitest 单元测试（18 个文件）和 149 个 Vitest 集成测试（15 个文件），集成测试同样运行在真实 PostgreSQL 数据库上。CI 中 Playwright 以 2 个 worker 并行运行。
 
 ```bash
-pnpm test:e2e        # Playwright E2E（33 个测试，10 个 spec）
-pnpm test:unit       # Vitest 单元测试（134 个测试，15 个文件）
+pnpm test:e2e        # Playwright E2E（34 个测试，10 个 spec）
+pnpm test:unit       # Vitest 单元测试（197 个测试，18 个文件）
 pnpm test:coverage   # Vitest + 覆盖率报告
-pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（139 个测试，14 个文件；需先执行 `docker compose up -d`）
+pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（149 个测试，15 个文件；需先执行 `docker compose up -d`）
 ```
 
 | Spec 文件 | 测试数 | 覆盖内容 |
@@ -293,12 +315,12 @@ pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（139 �
 | `comment-flow.spec.ts` | 3 | 评论创建/列表；空内容拒绝；未认证 401 |
 | `task-ui.spec.ts` | 2 | 通过 Server Actions 驱动浏览器完成任务全流程；更新无需刷新即可呈现（防范 Next 16.2 路由缓存缺陷） |
 | `workspace-ui.spec.ts` | 1 | 浏览器驱动的工作区、项目与成员流程 |
-| `ai-draft.spec.ts` | 3 | 使用 mock 模型的 AI 对话框：流式 → 编辑 → 取消勾选 → 创建；空选择；VIEWER 无按钮且 API 返回 403 |
+| `ai-draft.spec.ts` | 4 | 使用 mock 模型的 AI 对话框：流式 → 编辑 → 取消勾选 → 创建；空选择；VIEWER 无按钮且 API 返回 403；通过 `find_members` 找到的负责人被预选并保存到任务上（[ADR 0009](docs/adr/0009-tool-augmented-drafting.md)） |
 | `api-tokens.spec.ts` | 1 | 创建只读令牌、仅显示一次、用它调用 `/api/mcp` 的 `tools/list`，再撤销（之后返回 401）（[ADR 0008](docs/adr/0008-mcp-server.md)） |
 
 ### 集成测试
 
-`integration-tests/`（139 个测试，14 个文件）直接调用 `services/` 层（AI 与 MCP 的路由测试则直接调用 Route Handler），访问真实 PostgreSQL。
+`integration-tests/`（149 个测试，15 个文件）直接调用 `services/` 层（AI 与 MCP 的路由测试则直接调用 Route Handler），访问真实 PostgreSQL。
 
 - **数据库守卫：** 测试使用专用数据库，其名称必须以 `_test` 结尾（优先取 `TEST_DATABASE_URL`，否则取 `DATABASE_URL` 并追加 `_test`）。测试套件会自动创建、迁移并清空该数据库。守卫会拒绝对名称不以 `_test` 结尾的数据库运行。
 - **`services/**` 覆盖率：** 语句 93.8%、分支 90.8%、函数 92.1%、行 95.7%。CI 强制执行覆盖率阈值。
@@ -313,9 +335,10 @@ pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（139 �
 | `comments.test.ts` | 6 | 评论服务 |
 | `unique-constraint.test.ts` | 3 | 唯一约束冲突（P2002）映射为 409 |
 | `ai-usage.test.ts` | 9 | AI 配额：并发下精确受理、窗口过期、按用户独立、用量收尾（[ADR 0007](docs/adr/0007-ai-task-drafting.md)） |
-| `task-batch.test.ts` | 8 | 批量创建任务：授权（VIEWER 403、非成员 404）、原子回滚、1..8 上限、每个任务一条 ActivityLog |
+| `task-batch.test.ts` | 10 | 批量创建任务：授权（VIEWER 403、非成员 404）、原子回滚、1..8 上限、每个任务一条 ActivityLog、负责人校验（`INVALID_ASSIGNEE`） |
 | `ai-draft.test.ts` | 7 | AI 草稿服务（假模型）：用量 SUCCEEDED/FAILED/ABORTED、提前的提供方错误、错误输出、授权先于配额 |
 | `ai-draft-route.test.ts` | 4 | `POST /api/ai/draft-tasks`：503 未配置、400/404、`429` 带 `Retry-After`、mock 流 |
+| `ai-draft-tools.test.ts` | 8 | 基于 PostgreSQL 的工具增强草稿：限定项目范围的成员/任务查询（无邮箱、无 DONE 任务、无外部人员）、流中带 adjustment 的守卫、请求时区、只追加的流、mock 的 `assign to <Name>`（[ADR 0009](docs/adr/0009-tool-augmented-drafting.md)） |
 | `api-token.test.ts` | 8 | 个人访问令牌：生命周期、只存哈希、已撤销/已过期/用户已删除时拒绝、每用户数量上限、跨用户撤销（[ADR 0008](docs/adr/0008-mcp-server.md)） |
 | `mcp-tools.test.ts` | 10 | 通过内存 SDK 客户端测试 MCP 工具：按权限区分的工具集、隔离、VIEWER 不可写、状态冲突、输出不含个人信息（[ADR 0008](docs/adr/0008-mcp-server.md)） |
 | `mcp-route.test.ts` | 8 | `POST /api/mcp`：401 带 `WWW-Authenticate`、仅 Cookie 时 401、外来 Origin 403、非认证错误不被转成 401、405、HTTP 上的 JSON-RPC（[ADR 0008](docs/adr/0008-mcp-server.md)） |

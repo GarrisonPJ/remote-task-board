@@ -42,6 +42,7 @@
 Each decision is recorded as an ADR with context, alternatives and known limitations.
 
 - **MCP server with personal access tokens**: `/api/mcp` accepts only hashed, expiring, revocable bearer tokens (read-only by default); tools reuse the services, so isolation and roles apply unchanged, and there are no delete tools. [ADR 0008](docs/adr/0008-mcp-server.md)
+- **Tool-augmented drafting with deterministic guards**: the model may call two read-only, project-scoped tools (members, open tasks); server guards clear past due dates and foreign assignees/duplicates on every draft; evals grade raw vs guarded output. [ADR 0009](docs/adr/0009-tool-augmented-drafting.md)
 - **AI drafts are untrusted until a human confirms**: model output is schema-validated twice, authorization runs before a Postgres-backed per-user quota (exact under concurrency), and nothing is created until the user confirms. [ADR 0007](docs/adr/0007-ai-task-drafting.md)
 - **Server Components read, Server Actions write**: one read path and one validated write pipeline; REST stays as the public API. [ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)
 - **One error contract**: a single `mapError` turns Zod, Prisma and domain errors into the same codes for REST and Server Actions. [ADR 0006](docs/adr/0006-server-components-reads-server-actions-writes.md)
@@ -178,10 +179,10 @@ graph TB
 | UI | **Tailwind CSS v4** + **shadcn/ui** + **@base-ui/react** | CSS variable design tokens. Full dark mode. `prefers-reduced-motion` respected |
 | Client State | None (no client cache library) | Server state is read on the server; filters live in the URL; `useOptimistic` for status/priority controls |
 | Validation | **Zod v4** | Server-side input validation on every Route Handler and Server Action. Shared schemas with type inference |
-| Tests | **Playwright** + **Vitest** | 33 E2E (10 spec files) + 134 unit (15 files) + 139 integration (14 files, real PostgreSQL) = 306 tests |
+| Tests | **Playwright** + **Vitest** | 34 E2E (10 spec files) + 197 unit (18 files) + 149 integration (15 files, real PostgreSQL) = 380 tests |
 | MCP | **@modelcontextprotocol/sdk** (1.32) | Remote MCP server at `/api/mcp` using the SDK's web-standard Streamable HTTP transport, stateless, JSON responses |
 | CI | **GitHub Actions** | Postgres service container → migrate → seed → lint → typecheck → build → unit tests with coverage thresholds → integration tests with coverage (dedicated `_test` database) → Playwright E2E |
-| AI (opt-in) | **Vercel AI SDK 7** + **DeepSeek** (mockable) | Streams 1–8 task drafts from free text for the user to review. Hidden unless `DEEPSEEK_API_KEY` is set or `AI_PROVIDER=mock`. Per-user Postgres quota |
+| AI (opt-in) | **Vercel AI SDK 7** + **DeepSeek** (mockable) | Streams 1–8 task drafts from free text for the user to review, with read-only project tools and server-side guards. Local OpenAI-compatible models supported. Hidden unless `DEEPSEEK_API_KEY` is set, `AI_PROVIDER=openai-compatible` or `AI_PROVIDER=mock`. Per-user Postgres quota |
 
 ---
 
@@ -264,23 +265,44 @@ Security notes:
 
 The **AI Create** dialog turns free text into 1–8 task drafts, streamed as they are generated. You can edit or deselect drafts, and nothing is created until you confirm; the selected drafts are then created in one transaction. The route is `POST /api/ai/draft-tasks`; design and trade-offs are in [ADR 0007](docs/adr/0007-ai-task-drafting.md).
 
-- **Enable:** set `DEEPSEEK_API_KEY` in `.env` (optional `AI_MODEL`, default `deepseek-chat`). The feature hides itself when neither a key nor the mock provider is configured.
+- **Tools:** while drafting, the model can call `find_members` (at most 5 `{id, name}` of the project's workspace members, never emails) and `search_tasks` (at most 10 open `{id, title, status}` of the same project). Budget: 4 steps and 6 tool calls, the last step forced to answer.
+- **Guards:** on every streamed draft the server clears a past due date, an assignee outside the workspace and a duplicate pointer outside the project, and reports each change as an adjustment. The stream is append-only and only ever contains guarded drafts.
+- **Assignee and duplicates in the dialog:** each draft row has an editable assignee select, prefilled when the request names a person. A "Possible duplicate of ..." badge (title read from the database, never from the model) leaves the row unchecked. A short notice lists guard adjustments. Batch create validates every assignee like single-task create.
+- **Data minimization:** the model only sees names and task titles/status of the same project, and only when it asks through a tool ([ADR 0009](docs/adr/0009-tool-augmented-drafting.md), amending ADR 0007).
+- **Enable:** set `DEEPSEEK_API_KEY` in `.env` (optional `AI_MODEL`, default `deepseek-chat`). The feature hides itself when no provider is configured.
 - **No key (dev/e2e):** set `AI_PROVIDER=mock` for a deterministic mock model. Playwright runs with it.
+- **Local or other OpenAI-compatible server** (for example llama.cpp `llama-server`; an explicit `AI_PROVIDER` always wins over a DeepSeek key):
+
+| Variable | Meaning |
+|---|---|
+| `AI_PROVIDER` | `openai-compatible` (also `mock`, `deepseek`) |
+| `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | Server URL, model id, optional key |
+| `AI_REASONING_EFFORT` | For thinking models: `none` (default), `low`, `medium`, `xhigh`; `high` is rejected |
+| `AI_TIMEOUT_MS` | Total call timeout, default 30000, clamped to 5000..180000 |
+| `AI_STRUCTURED_OUTPUT` | `auto` (default), `json_schema`, `json_object`, `prompt`. `auto` puts the schema in the prompt when tools are offered, because llama.cpp rejects `response_format` combined with tools |
+
 - **Quota:** per user, `AI_REQUESTS_PER_HOUR` (default 20) and `AI_REQUESTS_PER_DAY` (default 100). Every admitted attempt counts, including failed ones; over the limit the API returns `429` with `Retry-After`.
-- **Evals:** `pnpm eval` runs 32 code-graded cases (9 categories) against the live model and needs `DEEPSEEK_API_KEY`; it exits 1 below `EVAL_MIN_PASS_RATE` (default 0.85). The `ai-eval` GitHub workflow (weekly, manual, and on AI-path PRs) needs a `DEEPSEEK_API_KEY` repository secret and skips cleanly without it. The harness itself is unit-tested offline in normal CI.
-- **Baseline (2026-12-15, `deepseek-chat`, single run):** 32/32 passed (100%), every category 100%. Latency p50 820 ms, p95 2.4 s. About 20.2k tokens in total (≈600 input and ≈32 output per case). This is one run of 32 cases, and a 100% score means the suite no longer discriminates; harder cases (ambiguous or conflicting dates, long multi-step goals) are the next step.
+- **Evals:** `pnpm eval` runs 67 code-graded cases (10 categories, including 12 `tools` cases on a fixture project) against the live model and needs a configured provider; it exits 1 below `EVAL_MIN_PASS_RATE` (default 0.85). Each case is graded on the raw model output and on the guarded product output; the gate uses the product result. The `ai-eval` GitHub workflow (weekly, manual, and on AI-path PRs) needs a `DEEPSEEK_API_KEY` repository secret and skips cleanly without it. The harness itself is unit-tested offline in normal CI.
+- **Results (2026-12-15, single runs):**
+
+| Model | Cases | Product | Raw | Tools | p50 / p95 | Notes |
+|---|---|---|---|---|---|---|
+| `deepseek-chat` | 67 | 66/67 (98.5%) | 64/67 (95.5%) | 11/12 | 1258 ms / 2897 ms | 0.43 tool calls/case; 2 guard saves; one miss: never searched for an exact duplicate |
+| Swift 27B (Qwen-based, IQ3_XXS ≈3-bit GGUF, llama.cpp, 12 GB laptop GPU) | 12 (tools only) | 10/12 | 9/12 | 10/12 | 5.8 s / 10.4 s | 1.5 tool calls/case; 1 guard save; failures: two-assignees request (`AI_BAD_OUTPUT`), 2 unneeded `search_tasks` calls. Full 67-case run: pending |
+
+  The suite grew from 32 to 55 to 67 cases because each size saturated: `deepseek-chat` passed 32/32, then both it and a local 3-bit model scored 54/55. The tool-use cases grade grounding in project data, which plain text-to-tasks does not.
 
 ---
 
 ## Testing Strategy
 
-**306 tests**: 33 Playwright E2E tests (10 spec files) run against a real PostgreSQL instance (the AI flow uses the built-in mock model, so no key or network is needed), plus 134 Vitest unit tests (15 files) and 139 Vitest integration tests (14 files) that run against a real PostgreSQL database. In CI, Playwright runs in parallel with 2 workers.
+**380 tests**: 34 Playwright E2E tests (10 spec files) run against a real PostgreSQL instance (the AI flow uses the built-in mock model, so no key or network is needed), plus 197 Vitest unit tests (18 files) and 149 Vitest integration tests (15 files) that run against a real PostgreSQL database. In CI, Playwright runs in parallel with 2 workers.
 
 ```bash
-pnpm test:e2e        # Playwright E2E (33 tests, 10 specs)
-pnpm test:unit       # Vitest unit tests (134 tests, 15 files)
+pnpm test:e2e        # Playwright E2E (34 tests, 10 specs)
+pnpm test:unit       # Vitest unit tests (197 tests, 18 files)
 pnpm test:coverage   # Vitest with coverage report
-pnpm test:integration # Vitest integration tests against real PostgreSQL (139 tests, 14 files; needs `docker compose up -d`)
+pnpm test:integration # Vitest integration tests against real PostgreSQL (149 tests, 15 files; needs `docker compose up -d`)
 ```
 
 | Spec | Tests | Coverage |
@@ -293,12 +315,12 @@ pnpm test:integration # Vitest integration tests against real PostgreSQL (139 te
 | `comment-flow.spec.ts` | 3 | Comment create/list; empty content rejection; unauthenticated 401 |
 | `task-ui.spec.ts` | 2 | Browser-driven task lifecycle through Server Actions; updates appear without reload (guards the Next 16.2 router bug) |
 | `workspace-ui.spec.ts` | 1 | Browser-driven workspace, project and member flows |
-| `ai-draft.spec.ts` | 3 | AI dialog with the mock model: stream → edit → deselect → create; empty selection; VIEWER has no button and gets 403 from the API |
+| `ai-draft.spec.ts` | 4 | AI dialog with the mock model: stream → edit → deselect → create; empty selection; VIEWER has no button and gets 403 from the API; assignee found via `find_members` is preselected and saved on the task ([ADR 0009](docs/adr/0009-tool-augmented-drafting.md)) |
 | `api-tokens.spec.ts` | 1 | Create a read-only token, see it once, call `tools/list` on `/api/mcp` with it, then revoke it (401 afterwards) ([ADR 0008](docs/adr/0008-mcp-server.md)) |
 
 ### Integration tests
 
-`integration-tests/` (139 tests, 14 files) calls the `services/` layer (and, for the AI and MCP route tests, the route handlers) directly against PostgreSQL.
+`integration-tests/` (149 tests, 15 files) calls the `services/` layer (and, for the AI and MCP route tests, the route handlers) directly against PostgreSQL.
 
 - **Database guard:** tests use a dedicated database whose name must end in `_test` (`TEST_DATABASE_URL`, otherwise `DATABASE_URL` with `_test` appended). The suite creates, migrates and truncates that database automatically. A guard refuses to run against any database whose name does not end in `_test`.
 - **Coverage of `services/**`:** 93.8% statements, 90.8% branches, 92.1% functions, 95.7% lines. Thresholds are enforced in CI.
@@ -313,9 +335,10 @@ pnpm test:integration # Vitest integration tests against real PostgreSQL (139 te
 | `comments.test.ts` | 6 | Comment services |
 | `unique-constraint.test.ts` | 3 | Unique-constraint violations (P2002) map to 409 |
 | `ai-usage.test.ts` | 9 | AI quota: exact admission under concurrency, window expiry, per-user independence, completion ([ADR 0007](docs/adr/0007-ai-task-drafting.md)) |
-| `task-batch.test.ts` | 8 | Batch task creation: authz (VIEWER 403, non-member 404), atomic rollback, 1..8 bound, one ActivityLog row per task |
+| `task-batch.test.ts` | 10 | Batch task creation: authz (VIEWER 403, non-member 404), atomic rollback, 1..8 bound, one ActivityLog row per task, assignee validation (`INVALID_ASSIGNEE`) |
 | `ai-draft.test.ts` | 7 | AI draft service with fake models: usage SUCCEEDED/FAILED/ABORTED, early provider error, bad output, authz before quota |
 | `ai-draft-route.test.ts` | 4 | `POST /api/ai/draft-tasks`: 503 not configured, 400/404, `429` with `Retry-After`, mock stream |
+| `ai-draft-tools.test.ts` | 8 | Tool-augmented drafting against PostgreSQL: project-scoped member/task lookups (no emails, no DONE tasks, no outsiders), guards with adjustments in the stream, request time zone, append-only stream, mock `assign to <Name>` ([ADR 0009](docs/adr/0009-tool-augmented-drafting.md)) |
 | `api-token.test.ts` | 8 | Personal access tokens: lifecycle, only the hash is stored, revoked/expired/deleted-user rejection, per-user maximum, cross-user revoke ([ADR 0008](docs/adr/0008-mcp-server.md)) |
 | `mcp-tools.test.ts` | 10 | MCP tools through an in-memory SDK client: tool sets by access, isolation, VIEWER cannot write, status conflicts, no PII in output ([ADR 0008](docs/adr/0008-mcp-server.md)) |
 | `mcp-route.test.ts` | 8 | `POST /api/mcp`: 401 with `WWW-Authenticate`, cookie-only 401, foreign Origin 403, non-auth errors not turned into 401, 405, JSON-RPC over HTTP ([ADR 0008](docs/adr/0008-mcp-server.md)) |
