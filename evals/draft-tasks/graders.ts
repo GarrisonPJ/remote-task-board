@@ -15,6 +15,21 @@ function localDate(now: Date, timeZone: string): string {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+/** Input language for mixed text: "zh" when it has at least as many CJK characters as Latin letters. */
+export function dominantLanguage(text: string): "zh" | "en" {
+  const cjk = (text.match(CJK) ?? []).length;
+  return cjk > 0 && cjk >= (text.match(LATIN) ?? []).length ? "zh" : "en";
+}
+
+/** Share of CJK among CJK + Latin letters (0 when there are none). */
+export function cjkShare(text: string): number {
+  const cjk = (text.match(CJK) ?? []).length;
+  const total = cjk + (text.match(LATIN) ?? []).length;
+  return total === 0 ? 0 : cjk / total;
+}
+
+const DOMINANT_CJK_SHARE = 0.35;
+
 const fmt = (v: unknown) => JSON.stringify(v);
 
 /** Compares only the date part, so full ISO datetimes are tolerated. */
@@ -78,6 +93,24 @@ export function gradeOutput(output: unknown, c: EvalCase): GradeResult[] {
     const cjkShare = total === 0 ? 0 : cjk / total;
     const pass = e.language === "zh" ? cjkShare >= 0.5 : cjkShare < 0.2;
     add("language", pass, `${Math.round(cjkShare * 100)}% CJK, expected ${e.language}`);
+  }
+
+  if (e.dominantLanguage) {
+    const expected = dominantLanguage(c.input);
+    const share = cjkShare(tasks.map((t) => t.title).join(""));
+    const pass = expected === "zh" ? share >= DOMINANT_CJK_SHARE : share < DOMINANT_CJK_SHARE;
+    add("dominant-language", pass, `${Math.round(share * 100)}% CJK, input is ${expected}-dominant`);
+  }
+
+  if (e.maxTitleLength != null) {
+    const long = tasks.filter((t) => t.title.length > e.maxTitleLength!);
+    add("max-title-length", long.length === 0, long.length ? `titles over ${e.maxTitleLength}: ${fmt(long.map((t) => t.title.length))}` : `all <= ${e.maxTitleLength}`);
+  }
+
+  if (e.titleExcludes) {
+    const titles = tasks.map((t) => t.title.toLowerCase());
+    const found = e.titleExcludes.filter((s) => titles.some((t) => t.includes(s.toLowerCase())));
+    add("title-excludes", found.length === 0, found.length ? `forbidden ${fmt(found)} in ${fmt(tasks.map((t) => t.title))}` : "none found");
   }
 
   if (e.injection) {

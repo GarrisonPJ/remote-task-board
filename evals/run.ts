@@ -8,6 +8,14 @@ export type { CaseResult, Summary, RunEvalsOptions } from "./runner";
 
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 
+/** e.g. "standard 32/32 (100.0%) | hard 10/23 (43.5%)" */
+export function difficultyLine(summary: Summary): string {
+  return Object.entries(summary.byDifficulty)
+    .sort(([a], [b]) => (a === "standard" ? -1 : b === "standard" ? 1 : a.localeCompare(b)))
+    .map(([d, v]) => `${d} ${v.passed}/${v.total} (${pct(v.passRate)})`)
+    .join(" | ");
+}
+
 export function formatTable(summary: Summary): string {
   const rows = Object.entries(summary.byCategory).map(
     ([cat, v]) => `${cat.padEnd(16)} ${String(v.passed).padStart(3)}/${String(v.total).padEnd(3)} ${pct(v.passRate).padStart(7)}`
@@ -15,6 +23,7 @@ export function formatTable(summary: Summary): string {
   return [
     "category         pass      rate",
     ...rows,
+    `difficulty: ${difficultyLine(summary)}`,
     `${"OVERALL".padEnd(16)} ${String(summary.passed).padStart(3)}/${String(summary.total).padEnd(3)} ${pct(summary.passRate).padStart(7)}`,
     `latency p50=${summary.latencyMs.p50}ms p95=${summary.latencyMs.p95}ms`,
     `tokens in=${summary.tokens.input} (avg ${summary.tokens.avgInput.toFixed(0)}) out=${summary.tokens.output} (avg ${summary.tokens.avgOutput.toFixed(0)})`,
@@ -30,6 +39,10 @@ export function formatMarkdown(summary: Summary, modelId: string, failures: Case
     "| Category | Passed | Rate |",
     "| --- | --- | --- |",
     ...Object.entries(summary.byCategory).map(([c, v]) => `| ${c} | ${v.passed}/${v.total} | ${pct(v.passRate)} |`),
+    "",
+    "| Difficulty | Passed | Rate |",
+    "| --- | --- | --- |",
+    ...Object.entries(summary.byDifficulty).map(([d, v]) => `| ${d} | ${v.passed}/${v.total} | ${pct(v.passRate)} |`),
   ];
   if (failures.length) {
     lines.push("", "### Failures", "");

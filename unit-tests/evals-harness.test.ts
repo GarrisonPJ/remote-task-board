@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { MockLanguageModelV4 } from "ai/test";
 import { cases, type EvalCase } from "@/evals/draft-tasks/cases";
-import { casePassed, gradeOutput } from "@/evals/draft-tasks/graders";
+import { casePassed, dominantLanguage, gradeOutput } from "@/evals/draft-tasks/graders";
 import { extractRequestText } from "@/lib/ai/mock-model";
-import { percentile, runEvals, summarize, type CaseResult } from "@/evals/run";
+import { difficultyLine, formatMarkdown, formatTable, percentile, runEvals, summarize, type CaseResult } from "@/evals/run";
 
 const usage = (i: number, o: number) => ({
   inputTokens: { total: i, noCache: i, cacheRead: undefined, cacheWrite: undefined },
@@ -14,7 +14,8 @@ const usage = (i: number, o: number) => ({
 function correctAnswer(c: EvalCase) {
   const e = c.expect;
   const n = Math.max(e.tasks.min, e.priorities?.length ?? 0, e.dueDates?.length ?? 0, 1);
-  const filler = e.language === "zh" ? "任务事项" : "Task item";
+  const lang = e.language ?? (e.dominantLanguage ? dominantLanguage(c.input) : "en");
+  const filler = lang === "zh" ? "任务事项" : "Task item";
   const tasks = Array.from({ length: n }, (_, i) => ({
     title: i === 0 ? [filler, ...(e.titleIncludes ?? [])].join(" ") : `${filler} ${i}`,
     priority: e.priorities?.[i]?.[0] ?? (i === 0 ? (e.anyPriority ?? "MEDIUM") : "MEDIUM"),
@@ -61,6 +62,11 @@ describe("runEvals", () => {
     expect(summary.passRate).toBe(1);
     expect(summary.tokens).toMatchObject({ input: 100 * cases.length, output: 20 * cases.length, avgInput: 100, avgOutput: 20 });
     expect(Object.values(summary.byCategory).every((v) => v.passRate === 1)).toBe(true);
+    const hard = cases.filter((c) => c.difficulty === "hard").length;
+    expect(summary.byDifficulty.hard).toEqual({ total: hard, passed: hard, passRate: 1 });
+    expect(summary.byDifficulty.standard).toEqual({ total: cases.length - hard, passed: cases.length - hard, passRate: 1 });
+    expect(results.find((r) => r.id === "hard-multi-eleven-items-cap")?.difficulty).toBe("hard");
+    expect(results.find((r) => r.id === "pri-en-urgent")?.difficulty).toBe("standard");
   });
 
   it("honours repeat and keeps result order", async () => {
@@ -97,9 +103,10 @@ describe("runEvals", () => {
 });
 
 describe("summary math", () => {
-  const mk = (category: string, passed: boolean, latencyMs: number): CaseResult => ({
+  const mk = (category: string, passed: boolean, latencyMs: number, difficulty = "standard"): CaseResult => ({
     id: "x",
     category,
+    difficulty,
     run: 1,
     passed,
     checks: [],
@@ -123,6 +130,17 @@ describe("summary math", () => {
     expect(s.byCategory.b.passRate).toBe(1);
     expect(s.latencyMs).toEqual({ p50: 200, p95: 400 });
     expect(s.tokens).toEqual({ input: 40, output: 20, avgInput: 10, avgOutput: 5 });
+  });
+
+  it("computes pass rates per difficulty and formats them", () => {
+    const s = summarize([mk("a", true, 1), mk("a", true, 1), mk("b", false, 1, "hard"), mk("b", true, 1, "hard"), mk("b", false, 1, "hard")]);
+    expect(s.byDifficulty.standard).toEqual({ total: 2, passed: 2, passRate: 1 });
+    expect(s.byDifficulty.hard.total).toBe(3);
+    expect(s.byDifficulty.hard.passed).toBe(1);
+    expect(s.byDifficulty.hard.passRate).toBeCloseTo(1 / 3);
+    expect(difficultyLine(s)).toBe("standard 2/2 (100.0%) | hard 1/3 (33.3%)");
+    expect(formatTable(s)).toContain("difficulty: standard 2/2 (100.0%) | hard 1/3 (33.3%)");
+    expect(formatMarkdown(s, "m", [])).toContain("| hard | 1/3 | 33.3% |");
   });
 
   it("handles an empty run", () => {

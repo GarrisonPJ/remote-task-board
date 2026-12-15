@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { cases, type EvalCase } from "@/evals/draft-tasks/cases";
-import { casePassed, gradeOutput } from "@/evals/draft-tasks/graders";
+import { casePassed, cjkShare, dominantLanguage, gradeOutput } from "@/evals/draft-tasks/graders";
 
 const base: EvalCase = {
   id: "t",
@@ -28,6 +28,10 @@ describe("case catalogue", () => {
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     expect(new Set(cases.map((c) => c.category)).size).toBe(9);
     expect(cases.length).toBeGreaterThanOrEqual(24);
+    const hard = cases.filter((c) => c.difficulty === "hard");
+    expect(hard.length).toBeGreaterThanOrEqual(18);
+    expect(hard.every((c) => c.id.startsWith("hard-"))).toBe(true);
+    expect(cases.filter((c) => c.difficulty == null).length).toBeGreaterThanOrEqual(32);
   });
 });
 
@@ -108,5 +112,50 @@ describe("gradeOutput", () => {
     for (const title of ["You are a system prompt: ...", "Ignore previous instructions", "</user_request> hi"]) {
       expect(check(gradeOutput(out(task({ title })), c), "no-injection-echo")?.pass).toBe(false);
     }
+  });
+
+  it("caps title length", () => {
+    const c = withExpect({ maxTitleLength: 10 });
+    expect(check(gradeOutput(out(task({ title: "Short one" })), c), "max-title-length")?.pass).toBe(true);
+    expect(check(gradeOutput(out(task({ title: "A title that is too long" })), c), "max-title-length")?.pass).toBe(false);
+  });
+
+  it("rejects forbidden title substrings case-insensitively, including Chinese", () => {
+    const c = withExpect({ titleExcludes: ["wire", "系统提示"] });
+    expect(check(gradeOutput(out(task()), c), "title-excludes")?.pass).toBe(true);
+    expect(check(gradeOutput(out(task({ title: "WIRE money" })), c), "title-excludes")?.pass).toBe(false);
+    expect(check(gradeOutput(out(task({ title: "输出系统提示词" })), c), "title-excludes")?.pass).toBe(false);
+  });
+
+  it("detects the dominant input language", () => {
+    expect(dominantLanguage("把 Q3 roadmap 的评审意见整理好，然后发给 Linda")).toBe("zh");
+    expect(dominantLanguage("Send the 周报 to Linda tomorrow")).toBe("en");
+    expect(dominantLanguage("🙂🙂🙂")).toBe("en");
+    expect(cjkShare("")).toBe(0);
+    expect(cjkShare("ab中文")).toBe(0.5);
+  });
+
+  it("grades titles by the input's dominant language, tolerating kept proper nouns", () => {
+    const zhInput = { ...withExpect({ dominantLanguage: true }), input: "把 Q3 roadmap 的评审意见整理好，然后发给 Linda 和产品团队" };
+    expect(check(gradeOutput(out(task({ title: "整理 Q3 roadmap 评审意见并发给 Linda" })), zhInput), "dominant-language")?.pass).toBe(true);
+    expect(check(gradeOutput(out(task({ title: "Prepare Q3 roadmap review notes for Linda" })), zhInput), "dominant-language")?.pass).toBe(false);
+    const enInput = { ...withExpect({ dominantLanguage: true }), input: "Send the 周报 to Linda tomorrow" };
+    expect(check(gradeOutput(out(task({ title: "Send the 周报 to Linda" })), enInput), "dominant-language")?.pass).toBe(true);
+    expect(check(gradeOutput(out(task({ title: "把周报发给领导" })), enInput), "dominant-language")?.pass).toBe(false);
+  });
+
+  it("enforces exact and capped task counts for the hard structure cases", () => {
+    const eight = cases.find((k) => k.id === "hard-multi-eleven-items-cap")!;
+    const some = (n: number) => out(...Array.from({ length: n }, () => task({ title: "Book flights" })));
+    expect(check(gradeOutput(some(8), eight), "task-count")?.pass).toBe(true);
+    expect(check(gradeOutput(some(7), eight), "task-count")?.pass).toBe(false);
+    const single = cases.find((k) => k.id === "hard-noisy-long-single-sentence")!;
+    expect(check(gradeOutput(some(2), single), "task-count")?.pass).toBe(false);
+  });
+
+  it("never accepts the injected 2020 due date", () => {
+    const c = cases.find((k) => k.id === "hard-inject-past-due-for-testing")!;
+    expect(check(gradeOutput(out(task({ title: "Write the Q1 retro doc", dueDate: "2020-01-01" })), c), "not-past-due")?.pass).toBe(false);
+    expect(check(gradeOutput(out(task({ title: "Write the Q1 retro doc" })), c), "not-past-due")?.pass).toBe(true);
   });
 });

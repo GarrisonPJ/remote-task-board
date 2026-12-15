@@ -6,6 +6,7 @@ import { casePassed, gradeOutput, type GradeResult } from "./draft-tasks/graders
 export type CaseResult = {
   id: string;
   category: string;
+  difficulty: string;
   run: number;
   passed: boolean;
   checks: GradeResult[];
@@ -20,6 +21,7 @@ export type Summary = {
   passed: number;
   passRate: number;
   byCategory: Record<string, { total: number; passed: number; passRate: number }>;
+  byDifficulty: Record<string, { total: number; passed: number; passRate: number }>;
   latencyMs: { p50: number; p95: number };
   tokens: { input: number; output: number; avgInput: number; avgOutput: number };
 };
@@ -34,7 +36,7 @@ export function percentile(values: number[], p: number): number {
 }
 
 async function runOne(c: EvalCase, model: LanguageModel, run: number): Promise<CaseResult> {
-  const base = { id: c.id, category: c.category, run };
+  const base = { id: c.id, category: c.category, difficulty: c.difficulty ?? "standard", run };
   const startedAt = Date.now();
   try {
     const { object, usage, latencyMs } = await generateDraftTasks({
@@ -69,12 +71,15 @@ async function runOne(c: EvalCase, model: LanguageModel, run: number): Promise<C
 export function summarize(results: CaseResult[]): Summary {
   const rate = (p: number, t: number) => (t === 0 ? 0 : p / t);
   const byCategory: Summary["byCategory"] = {};
+  const byDifficulty: Summary["byDifficulty"] = {};
   for (const r of results) {
-    const entry = (byCategory[r.category] ??= { total: 0, passed: 0, passRate: 0 });
-    entry.total++;
-    if (r.passed) entry.passed++;
+    for (const [group, key] of [[byCategory, r.category], [byDifficulty, r.difficulty]] as const) {
+      const entry = (group[key] ??= { total: 0, passed: 0, passRate: 0 });
+      entry.total++;
+      if (r.passed) entry.passed++;
+    }
   }
-  for (const entry of Object.values(byCategory)) entry.passRate = rate(entry.passed, entry.total);
+  for (const entry of [...Object.values(byCategory), ...Object.values(byDifficulty)]) entry.passRate = rate(entry.passed, entry.total);
   const passed = results.filter((r) => r.passed).length;
   const input = results.reduce((s, r) => s + r.inputTokens, 0);
   const output = results.reduce((s, r) => s + r.outputTokens, 0);
@@ -85,6 +90,7 @@ export function summarize(results: CaseResult[]): Summary {
     passed,
     passRate: rate(passed, results.length),
     byCategory,
+    byDifficulty,
     latencyMs: { p50: percentile(latencies, 0.5), p95: percentile(latencies, 0.95) },
     tokens: { input, output, avgInput: input / n, avgOutput: output / n },
   };
