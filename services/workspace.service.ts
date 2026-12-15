@@ -281,3 +281,63 @@ export async function updateMemberRole(
     data: { role: newRole },
   });
 }
+
+// ============================================================
+// Project-scoped member lookups (AI drafting tools and guards)
+// ============================================================
+
+export type ProjectMemberMatch = { id: string; name: string };
+
+/** Splits a free-text query into at most 5 LIKE-safe search terms (wildcard characters removed). */
+export function searchTerms(query: string): string[] {
+  return query
+    .replace(/[%_\\]/g, " ")
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .slice(0, 5);
+}
+
+/** Workspace-membership filter shared by the project-scoped reads: the actor must belong to the project's workspace. */
+const projectVisibleTo = (projectId: string, actorId: string) => ({
+  projects: { some: { id: projectId } },
+  members: { some: { userId: actorId } },
+});
+
+/**
+ * Members of the project's workspace whose display name contains every term of `query`
+ * (case-insensitive). Returns id and name only, never emails. Empty for non-members of the workspace.
+ */
+export async function listProjectMemberMatches(
+  projectId: string,
+  actorId: string,
+  query: string,
+  limit = 5
+): Promise<ProjectMemberMatch[]> {
+  const terms = searchTerms(query);
+  if (terms.length === 0) return [];
+  const rows = await prisma.workspaceMember.findMany({
+    where: {
+      workspace: projectVisibleTo(projectId, actorId),
+      AND: terms.map((t) => ({ user: { name: { contains: t, mode: "insensitive" as const } } })),
+    },
+    select: { user: { select: { id: true, name: true } } },
+    orderBy: [{ user: { name: "asc" } }, { userId: "asc" }],
+    take: Math.min(Math.max(limit, 1), 20),
+  });
+  return rows.map((r) => ({ id: r.user.id, name: r.user.name }));
+}
+
+/** Subset of `userIds` that are members of the project's workspace (empty for non-members of it). */
+export async function findProjectMemberIds(
+  projectId: string,
+  actorId: string,
+  userIds: string[]
+): Promise<Set<string>> {
+  if (userIds.length === 0) return new Set();
+  const rows = await prisma.workspaceMember.findMany({
+    where: { userId: { in: userIds }, workspace: projectVisibleTo(projectId, actorId) },
+    select: { userId: true },
+  });
+  return new Set(rows.map((r) => r.userId));
+}

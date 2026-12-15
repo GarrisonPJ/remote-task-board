@@ -24,6 +24,8 @@ export type CompleteAiRequestInput = {
   inputTokens?: number;
   outputTokens?: number;
   latencyMs: number;
+  /** Executed read-only tool calls; omit when no tools were offered. */
+  toolCalls?: number;
   errorCode?: string;
 };
 
@@ -108,6 +110,7 @@ export async function completeAiRequest(
       inputTokens: result.inputTokens,
       outputTokens: result.outputTokens,
       latencyMs: result.latencyMs,
+      toolCalls: result.toolCalls,
       errorCode: result.errorCode,
       completedAt: new Date(),
     },

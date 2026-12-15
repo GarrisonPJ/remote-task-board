@@ -145,6 +145,8 @@ model AiUsage {
   inputTokens  Int?
   outputTokens Int?
   latencyMs    Int?
+  /// Number of executed read-only tool calls (find_members / search_tasks); null when no tools were offered.
+  toolCalls    Int?
   errorCode    String?
   createdAt    DateTime      @default(now())
   completedAt  DateTime?

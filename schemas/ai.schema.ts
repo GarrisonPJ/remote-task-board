@@ -20,19 +20,61 @@ const draftItemSchema = z.object({
   ),
   priority: taskDraftSchema.shape.priority.describe("LOW, MEDIUM, HIGH or URGENT. MEDIUM if not stated."),
   dueDate: taskDraftSchema.shape.dueDate.describe('Due date as "YYYY-MM-DD", or null when no date is stated.'),
+  assigneeId: z
+    .string()
+    .max(100)
+    .nullable()
+    .optional()
+    .describe("Id returned by find_members for the named assignee. null when nobody is named, or the match is missing or ambiguous."),
+  duplicateOfTaskId: z
+    .string()
+    .max(100)
+    .nullable()
+    .optional()
+    .describe("Id returned by search_tasks of an existing task this draft duplicates. null when it is not a duplicate."),
 });
 
 export const draftTasksOutputSchema = z.object({
   tasks: draftItemSchema.array().min(1).max(8).describe("1 to 8 tasks extracted from the request."),
 });
 
+// --- Server guard adjustments (D5) ---
+
+export const DRAFT_ADJUSTMENT_FIELDS = ["dueDate", "assigneeId", "duplicateOfTaskId"] as const;
+export const DRAFT_ADJUSTMENT_REASONS = ["PAST_DUE_DATE", "UNKNOWN_ASSIGNEE", "UNKNOWN_TASK"] as const;
+
+/** A field the server reset to null after generation; `taskIndex` is the 0-based position in `tasks`. */
+export const draftAdjustmentSchema = z.object({
+  taskIndex: z.number().int().min(0),
+  field: z.enum(DRAFT_ADJUSTMENT_FIELDS),
+  reason: z.enum(DRAFT_ADJUSTMENT_REASONS),
+});
+
+/**
+ * What the draft route streams to the client: the model-facing output plus the server's adjustments.
+ * Use this (not draftTasksOutputSchema) with useObject to read adjustments.
+ */
+export const draftTasksResponseSchema = draftTasksOutputSchema.extend({
+  adjustments: draftAdjustmentSchema.array().optional(),
+});
+
+export type DraftAdjustment = z.infer<typeof draftAdjustmentSchema>;
+export type DraftTasksResponse = z.infer<typeof draftTasksResponseSchema>;
 export type DraftTasksInput = z.infer<typeof draftTasksInputSchema>;
 export type DraftTasksOutput = z.infer<typeof draftTasksOutputSchema>;
 
 export type DraftItem = z.infer<typeof draftItemSchema>;
 
-/** Normalizes a model draft item into a strict TaskDraft (null description is omitted). */
+/**
+ * Normalizes a model draft item into a strict TaskDraft (null description is omitted).
+ * assigneeId / duplicateOfTaskId are deliberately NOT carried over: createTasksSchema/createTasks
+ * (taskDraftSchema is a pick without assigneeId, and createTasks does no assignee check) do not
+ * accept them yet, so assignment on creation is a separate, authorized change.
+ */
 export function toTaskDraft(item: DraftItem): CreateTaskDraft {
-  const { description, ...rest } = item;
-  return description == null ? rest : { ...rest, description };
+  const { title, priority, dueDate, description } = item;
+  const draft: CreateTaskDraft = { title, priority };
+  if (dueDate !== undefined) draft.dueDate = dueDate;
+  if (description != null) draft.description = description;
+  return draft;
 }

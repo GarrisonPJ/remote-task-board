@@ -29,6 +29,7 @@ import type {
 import type { WorkspaceRole, TaskStatus } from "@/lib/constants";
 import type { TaskDTO, TaskStats, TaskDetailResult } from "@/types/domain";
 import { toTaskDTO } from "./task-mapper";
+import { searchTerms } from "./workspace.service";
 
 export { listTasks } from "./task-list.service";
 
@@ -582,4 +583,64 @@ export async function deleteTask(
       });
     },
   });
+}
+
+// ============================================================
+// Project-scoped task lookups (AI drafting tools and guards)
+// ============================================================
+
+export type ProjectTaskMatch = { id: string; title: string; status: TaskStatus };
+
+/**
+ * Open (not DONE / CANCELED) tasks of ONE project whose title contains any search term,
+ * best match first (most terms matched, then newest). Id, title and status only.
+ * Empty when the actor is not a member of the project's workspace.
+ */
+export async function searchProjectTasks(
+  projectId: string,
+  actorId: string,
+  query: string,
+  limit = 10
+): Promise<ProjectTaskMatch[]> {
+  const terms = searchTerms(query);
+  if (terms.length === 0) return [];
+  const rows = await prisma.task.findMany({
+    where: {
+      projectId,
+      project: { workspace: { members: { some: { userId: actorId } } } },
+      status: { notIn: ["DONE", "CANCELED"] },
+      OR: terms.map((t) => ({ title: { contains: t, mode: "insensitive" as const } })),
+    },
+    select: { id: true, title: true, status: true },
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+    take: 50,
+  });
+  const lowered = terms.map((t) => t.toLowerCase());
+  const score = (title: string) => {
+    const lower = title.toLowerCase();
+    return lowered.filter((t) => lower.includes(t)).length;
+  };
+  return rows
+    .map((r) => ({ match: { id: r.id, title: r.title, status: r.status as TaskStatus }, score: score(r.title) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, Math.min(Math.max(limit, 1), 20))
+    .map((r) => r.match);
+}
+
+/** Subset of `taskIds` that belong to the project (empty when the actor is not in its workspace). */
+export async function findProjectTaskIds(
+  projectId: string,
+  actorId: string,
+  taskIds: string[]
+): Promise<Set<string>> {
+  if (taskIds.length === 0) return new Set();
+  const rows = await prisma.task.findMany({
+    where: {
+      id: { in: taskIds },
+      projectId,
+      project: { workspace: { members: { some: { userId: actorId } } } },
+    },
+    select: { id: true },
+  });
+  return new Set(rows.map((r) => r.id));
 }
