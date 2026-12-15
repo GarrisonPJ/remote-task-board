@@ -32,4 +32,23 @@ export function aiLimits(): { perHour: number; perDay: number } {
   };
 }
 
+const REASONING_EFFORTS = ["none", "low", "medium", "xhigh"] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
+/** AI_REASONING_EFFORT for openai-compatible models; undefined when unset. Throws on invalid values ("high" 500s on the target llama.cpp build). */
+export function aiReasoningEffort(): ReasoningEffort | undefined {
+  const raw = process.env.AI_REASONING_EFFORT?.trim();
+  if (!raw) return undefined;
+  if ((REASONING_EFFORTS as readonly string[]).includes(raw)) return raw as ReasoningEffort;
+  const hint = raw === "high" ? ' "high" is not supported (llama.cpp returns HTTP 500); use "xhigh" instead.' : "";
+  throw new Error(`AI_REASONING_EFFORT must be one of ${REASONING_EFFORTS.join(", ")}.${hint}`);
+}
+
+/** Total AI call timeout: AI_TIMEOUT_MS, default 30000, clamped to 5000..180000. */
+export function aiTimeoutMs(): number {
+  const n = Number(process.env.AI_TIMEOUT_MS);
+  if (!process.env.AI_TIMEOUT_MS?.trim() || !Number.isFinite(n)) return 30_000;
+  return Math.min(180_000, Math.max(5_000, Math.round(n)));
+}
+
 export { env };

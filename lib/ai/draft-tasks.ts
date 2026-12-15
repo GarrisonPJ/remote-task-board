@@ -10,10 +10,10 @@ import {
   type LanguageModel,
 } from "ai";
 import { ZodError } from "zod";
+import { aiTimeoutMs } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { draftTasksOutputSchema, type DraftTasksOutput } from "@/schemas/ai.schema";
 
-export const AI_TIMEOUT_MS = 30_000;
 export const AI_ABORTED_CODE = "AI_ABORTED";
 const MAX_OUTPUT_TOKENS = 1500;
 const TEMPERATURE = 0.2;
@@ -83,7 +83,7 @@ function callSettings(input: DraftCallInput, timeoutSignal: AbortSignal) {
 
 /** Streams the structured draft. Returns the streamText result plus the timeout signal (for error classification). */
 export function streamDraftTasks(input: DraftCallInput, onError?: (error: unknown) => void) {
-  const timeoutSignal = AbortSignal.timeout(AI_TIMEOUT_MS);
+  const timeoutSignal = AbortSignal.timeout(aiTimeoutMs());
   const result = streamText({ ...callSettings(input, timeoutSignal), onError: ({ error }) => onError?.(error) });
   return { result, timeoutSignal };
 }
@@ -95,7 +95,7 @@ export async function generateDraftTasks(
   input: DraftCallInput
 ): Promise<{ object: DraftTasksOutput; usage: DraftUsage; latencyMs: number }> {
   const startedAt = Date.now();
-  const timeoutSignal = AbortSignal.timeout(AI_TIMEOUT_MS);
+  const timeoutSignal = AbortSignal.timeout(aiTimeoutMs());
   try {
     const result = await generateText(callSettings(input, timeoutSignal));
     return {
