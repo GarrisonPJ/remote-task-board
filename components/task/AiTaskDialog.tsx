@@ -23,23 +23,34 @@ import {
 } from "@/components/ui/dialog";
 import { PRIORITY_LABELS } from "@/lib/constants";
 import {
-  draftTasksOutputSchema,
+  draftTasksResponseSchema,
   toTaskDraft,
-  type DraftItem,
+  type DraftAdjustment,
+  type DraftResponseItem,
 } from "@/schemas/ai.schema";
+
+type Member = { id: string; name: string };
 
 type Props = {
   projectId: string;
+  /** Workspace members offered as assignees (loaded by the page). */
+  members?: Member[];
 };
 
+const UNASSIGNED_VALUE = "__UNASSIGNED__";
+
 const MAX_TEXT = 2000;
-const itemSchema = draftTasksOutputSchema.shape.tasks.element;
+const itemSchema = draftTasksResponseSchema.shape.tasks.element;
+type DraftItem = DraftResponseItem;
 
 type EditableDraft = {
   title: string;
   description: string;
   priority: DraftItem["priority"];
   dueDate: string;
+  assigneeId: string;
+  /** Title of the existing task this draft may duplicate (from the server). */
+  duplicateOfTitle: string | null;
   include: boolean;
 };
 
@@ -113,8 +124,22 @@ function toEditable(item: DraftItem): EditableDraft {
     description: item.description ?? "",
     priority: item.priority,
     dueDate: item.dueDate ?? "",
-    include: true,
+    assigneeId: item.assigneeId ?? "",
+    duplicateOfTitle: item.duplicateOfTitle ?? null,
+    include: !item.duplicateOfTitle,
   };
+}
+
+/** Plain-language summary of what the server changed after generation. */
+function adjustmentNotices(adjustments: DraftAdjustment[]): string[] {
+  const count = (reason: DraftAdjustment["reason"]) =>
+    new Set(adjustments.filter((a) => a.reason === reason).map((a) => a.taskIndex)).size;
+  const notices: string[] = [];
+  const past = count("PAST_DUE_DATE");
+  if (past > 0) notices.push(`Removed ${past} due date${past === 1 ? "" : "s"} in the past`);
+  const unknown = count("UNKNOWN_ASSIGNEE");
+  if (unknown > 0) notices.push(`Couldn't match an assignee for ${unknown} task${unknown === 1 ? "" : "s"}`);
+  return notices;
 }
 
 /** Keeps only fully valid items (a cut-off last item is dropped). */
@@ -127,7 +152,7 @@ function validItems(items: PartialItem[] | undefined): DraftItem[] {
   return out;
 }
 
-export function AiTaskDialog({ projectId }: Props) {
+export function AiTaskDialog({ projectId, members = [] }: Props) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [step, setStep] = useState<"text" | "drafts">("text");
@@ -135,17 +160,19 @@ export function AiTaskDialog({ projectId }: Props) {
   const [drafts, setDrafts] = useState<EditableDraft[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [notices, setNotices] = useState<string[]>([]);
   const latestTasks = useRef<PartialItem[] | undefined>(undefined);
 
   const { object, submit, stop, clear } = useObject({
     api: "/api/ai/draft-tasks",
-    schema: draftTasksOutputSchema,
+    schema: draftTasksResponseSchema,
     fetch: aiFetch as typeof fetch,
     onError: (err) => fail(friendlyError(err)),
     onFinish: ({ object: final }) => {
       setStreaming(false);
       if (final) {
         setDrafts(final.tasks.map(toEditable));
+        setNotices(adjustmentNotices(final.adjustments ?? []));
         return;
       }
       const salvaged = validItems(latestTasks.current);
@@ -178,11 +205,13 @@ export function AiTaskDialog({ projectId }: Props) {
     setDrafts([]);
     setError(null);
     setCreating(false);
+    setNotices([]);
   }
 
   function handleDraft() {
     if (!text.trim() || streaming) return;
     setError(null);
+    setNotices([]);
     setDrafts([]);
     setStep("drafts");
     setStreaming(true);
@@ -196,6 +225,7 @@ export function AiTaskDialog({ projectId }: Props) {
   function handleStop() {
     stop();
     setStreaming(false);
+    setNotices([]);
     const salvaged = validItems(latestTasks.current);
     if (salvaged.length > 0) setDrafts(salvaged.map(toEditable));
     else setStep("text");
@@ -229,6 +259,7 @@ export function AiTaskDialog({ projectId }: Props) {
             description: d.description.trim() || null,
             priority: d.priority,
             dueDate: d.dueDate || null,
+            assigneeId: d.assigneeId || null,
           })
         );
       }
@@ -348,6 +379,12 @@ export function AiTaskDialog({ projectId }: Props) {
               </p>
             )}
 
+            {notices.length > 0 && !streaming && (
+              <p data-testid="ai-draft-notices" className="rounded-lg border border-border bg-secondary/50 px-3 py-2 text-xs text-muted-foreground">
+                {notices.join(" · ")}
+              </p>
+            )}
+
             <div aria-live="polite" aria-busy={streaming} className="space-y-3">
               {streaming
                 ? partialTasks.map((t, i) => (
@@ -391,6 +428,11 @@ export function AiTaskDialog({ projectId }: Props) {
                         placeholder="No description"
                         onChange={(e) => update(i, { description: e.target.value })}
                       />
+                      {d.duplicateOfTitle && (
+                        <p data-testid="ai-draft-duplicate" className="inline-block rounded-md bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+                          Possible duplicate of “{d.duplicateOfTitle}”
+                        </p>
+                      )}
                       <div className="grid grid-cols-2 gap-3">
                         <Select
                           items={PRIORITY_LABELS}
@@ -417,6 +459,30 @@ export function AiTaskDialog({ projectId }: Props) {
                           onChange={(e) => update(i, { dueDate: e.target.value })}
                           className="accent-primary [color-scheme:light]"
                         />
+                        {members.length > 0 && (
+                          <Select
+                            items={{
+                              [UNASSIGNED_VALUE]: "Unassigned",
+                              ...Object.fromEntries(members.map((m) => [m.id, m.name])),
+                            }}
+                            value={d.assigneeId || UNASSIGNED_VALUE}
+                            onValueChange={(v) =>
+                              update(i, { assigneeId: v && v !== UNASSIGNED_VALUE ? v : "" })
+                            }
+                          >
+                            <SelectTrigger aria-label={`Assignee ${i + 1}`} className="min-w-[130px]">
+                              <SelectValue placeholder="Unassigned" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={UNASSIGNED_VALUE}>Unassigned</SelectItem>
+                              {members.map((m) => (
+                                <SelectItem key={m.id} value={m.id}>
+                                  {m.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        )}
                       </div>
                     </div>
                   ))}

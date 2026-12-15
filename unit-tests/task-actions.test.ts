@@ -172,7 +172,7 @@ describe("createTasksAction", () => {
     expect(revalidateApp).not.toHaveBeenCalled();
   });
 
-  it("uses the session user, strips unknown fields, and revalidates", async () => {
+  it("uses the session user, strips unknown fields, passes assigneeId, and revalidates", async () => {
     createTasks.mockResolvedValue([{ id: "a" }]);
     const r = await createTasksAction({
       projectId: "p1",
@@ -180,7 +180,7 @@ describe("createTasksAction", () => {
     });
     expect(r).toEqual({ ok: true, data: [{ id: "a" }] });
     expect(createTasks).toHaveBeenCalledWith("user-from-session", "p1", [
-      { title: "T", priority: "MEDIUM" },
+      { title: "T", priority: "MEDIUM", assigneeId: "x" },
     ]);
     expect(revalidateApp).toHaveBeenCalledTimes(1);
   });

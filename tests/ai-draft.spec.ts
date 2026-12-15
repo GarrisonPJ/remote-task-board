@@ -69,3 +69,36 @@ test("viewers do not get the AI button", async ({ page, createUser, ownerWorkspa
   });
   expect(api.status()).toBe(403);
 });
+
+test("assignee named in the request is preselected and saved on the created task", async ({
+  page,
+  createUser,
+  ownerWorkspace,
+}) => {
+  const teammate = await createUser("zelda");
+  const add = await ownerWorkspace.user.request.post(
+    `/api/workspaces/${ownerWorkspace.workspaceId}/members`,
+    { data: { email: teammate.email, role: "MEMBER" } },
+  );
+  expect(add.status()).toBe(201);
+
+  await loginViaUi(page, ownerWorkspace.user.email);
+  await page.goto(`/projects/${ownerWorkspace.projectId}`);
+  await page.getByRole("button", { name: "AI Create" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog
+    .getByLabel("Describe your tasks")
+    .fill("Write launch blog post, assign to zelda; Fix flaky deploy");
+  await dialog.getByRole("button", { name: "Draft tasks" }).click();
+
+  await expect(dialog.getByRole("textbox", { name: /^Title \d$/ })).toHaveCount(2);
+  await expect(dialog.getByRole("combobox", { name: "Assignee 1" })).toContainText(teammate.name);
+  await expect(dialog.getByRole("combobox", { name: "Assignee 2" })).toContainText("Unassigned");
+
+  await dialog.getByRole("button", { name: "Create 2 tasks" }).click();
+  await expect(page.getByText("Created 2 tasks")).toBeVisible();
+  const row = page.getByRole("link", { name: /Write launch blog post/ });
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(page.getByText(teammate.name).first()).toBeVisible();
+});

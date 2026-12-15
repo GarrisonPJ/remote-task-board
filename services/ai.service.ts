@@ -7,7 +7,7 @@
  * parses it as partial JSON and validates the whole text at the end):
  *   - The body is ONE JSON document, append-only:  {"tasks":[ <task>, <task>, ... ],"adjustments":[ ... ]}
  *   - Each <task> is the server-GUARDED item (past dueDate / foreign assigneeId / foreign duplicateOfTaskId reset
- *     to null) in canonical key order. A task is written as ONE chunk once it is complete (the model started
+ *     to null) in canonical key order, plus `duplicateOfTitle` (DB title of the surviving duplicate pointer). A task is written as ONE chunk once it is complete (the model started
  *     the next one, or finished), so rows appear task by task, not character by character. Nothing the client
  *     sees was ever unguarded, so nothing has to be retracted.
  *   - The tail appends `adjustments` (DraftAdjustment[], taskIndex = position in tasks). Parse the full
@@ -31,7 +31,7 @@ import {
 } from "@/lib/ai/draft-tasks";
 import { guardDraftItem, type GuardedItem } from "@/lib/ai/guards";
 import { draftTasksOutputSchema, type DraftAdjustment, type DraftItem } from "@/schemas/ai.schema";
-import { assertCanCreateTask, findProjectTaskIds, searchProjectTasks } from "./task.service";
+import { assertCanCreateTask, findProjectTaskTitles, searchProjectTasks } from "./task.service";
 import { findProjectMemberIds, listProjectMemberMatches } from "./workspace.service";
 import { admitAiRequest, completeAiRequest } from "./ai-usage.service";
 
@@ -71,13 +71,16 @@ async function guardWithDb(
   item: DraftItem,
   index: number,
   scope: { projectId: string; userId: string; today: string }
-): Promise<GuardedItem> {
+): Promise<GuardedItem & { duplicateOfTitle?: string }> {
   const { projectId, userId, today } = scope;
-  const [memberIds, projectTaskIds] = await Promise.all([
+  const [memberIds, taskTitles] = await Promise.all([
     item.assigneeId ? findProjectMemberIds(projectId, userId, [item.assigneeId]) : new Set<string>(),
-    item.duplicateOfTaskId ? findProjectTaskIds(projectId, userId, [item.duplicateOfTaskId]) : new Set<string>(),
+    item.duplicateOfTaskId ? findProjectTaskTitles(projectId, userId, [item.duplicateOfTaskId]) : new Map<string, string>(),
   ]);
-  return guardDraftItem(item, index, { today, memberIds, projectTaskIds });
+  const guarded = guardDraftItem(item, index, { today, memberIds, projectTaskIds: new Set(taskTitles.keys()) });
+  const kept = guarded.item.duplicateOfTaskId;
+  const duplicateOfTitle = kept ? taskTitles.get(kept) : undefined;
+  return duplicateOfTitle === undefined ? guarded : { ...guarded, duplicateOfTitle };
 }
 
 /**
@@ -149,7 +152,12 @@ export async function startTaskDraft(input: StartTaskDraftInput): Promise<Readab
     const guarded = await guardWithDb(item, index, scope);
     emittedRaw.push(canonicalItem(item));
     adjustments.push(...guarded.adjustments);
-    ready.push((index > 0 ? "," : "") + canonicalItem(guarded.item));
+    const json = canonicalItem(guarded.item);
+    // Title comes from the DB (never the model); appended after the canonical keys.
+    const withTitle = guarded.duplicateOfTitle
+      ? `${json.slice(0, -1)},"duplicateOfTitle":${JSON.stringify(guarded.duplicateOfTitle)}}`
+      : json;
+    ready.push((index > 0 ? "," : "") + withTitle);
   };
 
   /** Emits every item the model has finished writing (all but the last one still being written). */

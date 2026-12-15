@@ -32,6 +32,7 @@ export const taskDraftSchema = createTaskSchema.pick({
   description: true,
   priority: true,
   dueDate: true,
+  assigneeId: true,
 });
 
 export const createTasksSchema = z.object({

@@ -35,6 +35,27 @@ describe("batch task creation", () => {
     expect(new Set(logs.map((l) => l.taskId))).toEqual(new Set(rows.map((r) => r.id)));
   });
 
+  it("assigns workspace members on creation", async () => {
+    const result = await createTasks(w.owner.id, w.project.id, [
+      { title: "Assigned", priority: "LOW", assigneeId: w.member.id },
+      { title: "Nobody", priority: "LOW", assigneeId: null },
+    ]);
+    expect(result[0].assignee?.id).toBe(w.member.id);
+    expect(result[1].assignee ?? null).toBeNull();
+    const row = await prisma.task.findFirstOrThrow({ where: { projectId: w.project.id, title: "Assigned" } });
+    expect(row.assigneeId).toBe(w.member.id);
+  });
+
+  it("rejects a non-member assignee with INVALID_ASSIGNEE and writes nothing", async () => {
+    await expect(
+      createTasks(w.owner.id, w.project.id, [
+        { title: "ok", priority: "LOW", assigneeId: w.member.id },
+        { title: "bad", priority: "LOW", assigneeId: w.outsider.id },
+      ])
+    ).rejects.toMatchObject({ code: "INVALID_ASSIGNEE", statusCode: 400 });
+    expect(await counts()).toEqual({ tasks: 0, logs: 0 });
+  });
+
   it("VIEWER is forbidden and nothing is written", async () => {
     expect(await expectRejection(createTasks(w.viewer.id, w.project.id, drafts))).toBeInstanceOf(ForbiddenError);
     expect(await counts()).toEqual({ tasks: 0, logs: 0 });

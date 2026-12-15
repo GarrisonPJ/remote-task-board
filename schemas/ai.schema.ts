@@ -38,6 +38,9 @@ export const draftTasksOutputSchema = z.object({
   tasks: draftItemSchema.array().min(1).max(8).describe("1 to 8 tasks extracted from the request."),
 });
 
+/** A streamed item: the guarded draft plus the server-resolved title of the task it duplicates (never from the model). */
+const responseItemSchema = draftItemSchema.extend({ duplicateOfTitle: z.string().max(200).optional() });
+
 // --- Server guard adjustments (D5) ---
 
 export const DRAFT_ADJUSTMENT_FIELDS = ["dueDate", "assigneeId", "duplicateOfTaskId"] as const;
@@ -54,7 +57,8 @@ export const draftAdjustmentSchema = z.object({
  * What the draft route streams to the client: the model-facing output plus the server's adjustments.
  * Use this (not draftTasksOutputSchema) with useObject to read adjustments.
  */
-export const draftTasksResponseSchema = draftTasksOutputSchema.extend({
+export const draftTasksResponseSchema = z.object({
+  tasks: responseItemSchema.array().min(1).max(8),
   adjustments: draftAdjustmentSchema.array().optional(),
 });
 
@@ -64,17 +68,17 @@ export type DraftTasksInput = z.infer<typeof draftTasksInputSchema>;
 export type DraftTasksOutput = z.infer<typeof draftTasksOutputSchema>;
 
 export type DraftItem = z.infer<typeof draftItemSchema>;
+export type DraftResponseItem = z.infer<typeof responseItemSchema>;
 
 /**
- * Normalizes a model draft item into a strict TaskDraft (null description is omitted).
- * assigneeId / duplicateOfTaskId are deliberately NOT carried over: createTasksSchema/createTasks
- * (taskDraftSchema is a pick without assigneeId, and createTasks does no assignee check) do not
- * accept them yet, so assignment on creation is a separate, authorized change.
+ * Normalizes a draft item into a strict TaskDraft (null description is omitted; null assigneeId is kept so
+ * it can clear nothing). duplicateOfTaskId / duplicateOfTitle are deliberately dropped: they are hints, not task data.
  */
 export function toTaskDraft(item: DraftItem): CreateTaskDraft {
-  const { title, priority, dueDate, description } = item;
+  const { title, priority, dueDate, description, assigneeId } = item;
   const draft: CreateTaskDraft = { title, priority };
   if (dueDate !== undefined) draft.dueDate = dueDate;
   if (description != null) draft.description = description;
+  if (assigneeId) draft.assigneeId = assigneeId;
   return draft;
 }

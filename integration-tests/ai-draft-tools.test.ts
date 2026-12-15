@@ -126,6 +126,11 @@ describe("ai drafting tools (real DB)", () => {
     expect(parsed.tasks[0]).toMatchObject({ dueDate: null, assigneeId: null, duplicateOfTaskId: null });
     expect(parsed.tasks[1]).toMatchObject({ dueDate: "2026-12-15", assigneeId: linda.id, duplicateOfTaskId: pricing.id });
     expect(parsed.tasks[2].assigneeId).toBeNull();
+    // Title comes from the DB and only accompanies a surviving pointer.
+    expect(parsed.tasks[1].duplicateOfTitle).toBe("Update pricing page");
+    expect(parsed.tasks[0].duplicateOfTitle).toBeUndefined();
+    expect(parsed.tasks[2].duplicateOfTitle).toBeUndefined();
+    expect(text).not.toContain("(foreign)");
     expect(parsed.adjustments).toEqual([
       { taskIndex: 0, field: "dueDate", reason: "PAST_DUE_DATE" },
       { taskIndex: 0, field: "assigneeId", reason: "UNKNOWN_ASSIGNEE" },

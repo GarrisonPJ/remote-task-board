@@ -287,15 +287,20 @@ export async function createTasks(
     actorId: userId,
     projectId,
     authorize: authorizeCreate,
-    execute: () =>
-      prisma.$transaction(async (tx) => {
+    execute: async () => {
+      // Same rule as createTask: every assignee must belong to the project's workspace (checked before any write).
+      for (const assigneeId of new Set(drafts.map((d) => d.assigneeId).filter((id): id is string => !!id))) {
+        await validateAssigneeInWorkspace(projectId, assigneeId);
+      }
+      return prisma.$transaction(async (tx) => {
         const created: TaskDTO[] = [];
         // Sequential on purpose: keeps creation order stable and one tx connection.
         for (const draft of drafts) {
           created.push(await insertTaskWithActivity(tx, projectId, userId, draft));
         }
         return created;
-      }),
+      });
+    },
   });
 }
 
@@ -643,4 +648,22 @@ export async function findProjectTaskIds(
     select: { id: true },
   });
   return new Set(rows.map((r) => r.id));
+}
+
+/** Like findProjectTaskIds, but returns id -> title (titles come from the DB, for display next to a duplicate hint). */
+export async function findProjectTaskTitles(
+  projectId: string,
+  actorId: string,
+  taskIds: string[]
+): Promise<Map<string, string>> {
+  if (taskIds.length === 0) return new Map();
+  const rows = await prisma.task.findMany({
+    where: {
+      id: { in: taskIds },
+      projectId,
+      project: { workspace: { members: { some: { userId: actorId } } } },
+    },
+    select: { id: true, title: true },
+  });
+  return new Map(rows.map((r) => [r.id, r.title]));
 }

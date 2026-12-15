@@ -89,9 +89,10 @@ describe("draft schema additions", () => {
     expect(parsed.adjustments).toHaveLength(1);
   });
 
-  it("toTaskDraft keeps assigneeId and duplicateOfTaskId out of creation", () => {
+  it("toTaskDraft carries assigneeId but drops duplicateOfTaskId", () => {
     const draft = toTaskDraft(item({ assigneeId: "u1", duplicateOfTaskId: "t1", description: "d" }));
-    expect(draft).toEqual({ title: "x", priority: "MEDIUM", dueDate: null, description: "d" });
-    expect(draft).not.toHaveProperty("assigneeId");
+    expect(draft).toEqual({ title: "x", priority: "MEDIUM", dueDate: null, description: "d", assigneeId: "u1" });
+    expect(draft).not.toHaveProperty("duplicateOfTaskId");
+    expect(toTaskDraft(item({ assigneeId: null }))).not.toHaveProperty("assigneeId");
   });
 });

@@ -71,7 +71,7 @@ export default async function ProjectDetailPage({
           {userRole !== "VIEWER" && (
             <div className="flex gap-2">
               <CreateTaskDialog projectId={projectId} members={members} />
-              {aiTaskCreationEnabled && <AiTaskDialog projectId={projectId} />}
+              {aiTaskCreationEnabled && <AiTaskDialog projectId={projectId} members={members.map(({ id, name }) => ({ id, name }))} />}
             </div>
           )}
         </div>
