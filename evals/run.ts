@@ -57,15 +57,17 @@ export function formatMarkdown(summary: Summary, modelId: string, failures: Case
 function parseArgs(argv: string[]) {
   let filter: string | undefined;
   let repeat = 1;
+  let concurrency = 4;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--filter") filter = argv[++i];
     else if (argv[i] === "--repeat") repeat = Math.max(1, Number.parseInt(argv[++i] ?? "1", 10) || 1);
+    else if (argv[i] === "--concurrency") concurrency = Math.max(1, Number.parseInt(argv[++i] ?? "4", 10) || 4);
   }
-  return { filter, repeat };
+  return { filter, repeat, concurrency };
 }
 
 async function main(): Promise<number> {
-  const { filter, repeat } = parseArgs(process.argv.slice(2));
+  const { filter, repeat, concurrency } = parseArgs(process.argv.slice(2));
   if (existsSync(".env")) process.loadEnvFile(".env");
 
   const { getDraftModel } = await import("@/lib/ai/model");
@@ -87,7 +89,7 @@ async function main(): Promise<number> {
   }
 
   console.log(`Running ${selected.length} case(s) x${repeat} on ${draft.modelId}...`);
-  const { results, summary } = await runEvals({ cases: selected, model: draft.model, concurrency: 4, repeat });
+  const { results, summary } = await runEvals({ cases: selected, model: draft.model, concurrency, repeat });
   const failures = results.filter((r) => !r.passed);
   for (const f of failures) {
     console.log(`FAIL ${f.id}#${f.run}: ${f.checks.filter((c) => !c.pass).map((c) => `${c.check} (${c.detail})`).join("; ")}`);
