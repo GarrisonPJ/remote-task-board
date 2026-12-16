@@ -29,7 +29,7 @@ import type {
 import type { WorkspaceRole, TaskStatus } from "@/lib/constants";
 import type { TaskDTO, TaskStats, TaskDetailResult } from "@/types/domain";
 import { toTaskDTO } from "./task-mapper";
-import { searchTerms } from "./workspace.service";
+import { rankByTitleMatch, searchTerms } from "@/lib/task-search";
 
 export { listTasks } from "./task-list.service";
 
@@ -630,16 +630,8 @@ export async function searchProjectTasks(
     orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     take: 50,
   });
-  const lowered = terms.map((t) => t.toLowerCase());
-  const score = (title: string) => {
-    const lower = title.toLowerCase();
-    return lowered.filter((t) => lower.includes(t)).length;
-  };
-  return rows
-    .map((r) => ({ match: { id: r.id, title: r.title, status: r.status as TaskStatus }, score: score(r.title) }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, Math.min(Math.max(limit, 1), 20))
-    .map((r) => r.match);
+  const matches = rankByTitleMatch(rows, terms, Math.min(Math.max(limit, 1), 20));
+  return matches.map((r) => ({ id: r.id, title: r.title, status: r.status as TaskStatus }));
 }
 
 /** Subset of `taskIds` that belong to the project (empty when the actor is not in its workspace). */

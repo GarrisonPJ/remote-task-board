@@ -1,3 +1,4 @@
+import { rankByTitleMatch, searchTerms, termMatches } from "@/lib/task-search";
 import type { DraftContext, MemberMatch, TaskMatch } from "@/lib/ai/draft-tasks";
 
 /** Fixture project for the "tools" eval cases (no DB). Ids are stable fakes. */
@@ -37,17 +38,16 @@ export const FIXTURE_TASK_ID_SET: ReadonlySet<string> = new Set(FIXTURE_TASKS.ma
 const MAX_MEMBERS = 5;
 const MAX_TASKS = 10;
 
-/** Case-insensitive; every whitespace-separated term must be a substring of the text. */
-function matches(text: string, query: string): boolean {
-  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const haystack = text.toLowerCase();
-  return terms.length > 0 && terms.every((t) => haystack.includes(t));
+/** Members: every term must match, like listProjectMemberMatches. */
+function memberMatches(name: string, query: string): boolean {
+  const terms = searchTerms(query);
+  return terms.length > 0 && termMatches(name, terms) === terms.length;
 }
 
 /** A DraftContext over the fixture project, with the same matching semantics and caps (5/10) as the service. */
 export function createFixtureContext(): DraftContext {
   return {
-    findMembers: async (query) => FIXTURE_MEMBERS.filter((m) => matches(m.name, query)).slice(0, MAX_MEMBERS),
-    searchTasks: async (query) => FIXTURE_TASKS.filter((t) => matches(t.title, query)).slice(0, MAX_TASKS),
+    findMembers: async (query) => FIXTURE_MEMBERS.filter((m) => memberMatches(m.name, query)).slice(0, MAX_MEMBERS),
+    searchTasks: async (query) => rankByTitleMatch(FIXTURE_TASKS, searchTerms(query), MAX_TASKS),
   };
 }

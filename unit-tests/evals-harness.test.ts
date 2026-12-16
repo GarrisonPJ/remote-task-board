@@ -154,7 +154,7 @@ describe("guards in the harness", () => {
 });
 
 describe("fixture context", () => {
-  it("matches like the service: case-insensitive, all terms, capped", async () => {
+  it("matches like the service: case-insensitive, members need all terms, tasks any term, capped", async () => {
     const ctx = createFixtureContext();
     expect((await ctx.findMembers("BOB")).map((m) => m.id).sort()).toEqual([MEMBER_IDS.bobLee, MEMBER_IDS.bobSmith].sort());
     expect(await ctx.findMembers("bob smith")).toEqual([{ id: MEMBER_IDS.bobSmith, name: "Bob Smith" }]);
@@ -162,7 +162,8 @@ describe("fixture context", () => {
     expect(await ctx.findMembers("zed")).toEqual([]);
     expect(await ctx.findMembers("  ")).toEqual([]);
     expect((await ctx.searchTasks("q1 RETRO")).map((t) => t.title)).toEqual(["Write Q1 retro doc"]);
-    expect(await ctx.searchTasks("q2 retro")).toEqual([]);
+    expect((await ctx.searchTasks("q2 retro")).map((t) => t.title)).toEqual(["Write Q1 retro doc"]);
+    expect(await ctx.searchTasks("q2 nothing")).toEqual([]);
     expect(FIXTURE_MEMBERS.length).toBeLessThanOrEqual(5);
   });
 });

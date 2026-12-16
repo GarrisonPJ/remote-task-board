@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { AppError, ForbiddenError, NotFoundError } from "@/lib/errors";
+import { searchTerms } from "@/lib/task-search";
 import type {
   CreateWorkspaceInput,
   UpdateWorkspaceInput,
@@ -347,16 +348,6 @@ export async function updateMemberRole(
 // ============================================================
 
 export type ProjectMemberMatch = { id: string; name: string };
-
-/** Splits a free-text query into at most 5 LIKE-safe search terms (wildcard characters removed). */
-export function searchTerms(query: string): string[] {
-  return query
-    .replace(/[%_\\]/g, " ")
-    .split(/\s+/)
-    .map((t) => t.trim())
-    .filter(Boolean)
-    .slice(0, 5);
-}
 
 /** Workspace-membership filter shared by the project-scoped reads: the actor must belong to the project's workspace. */
 const projectVisibleTo = (projectId: string, actorId: string) => ({
