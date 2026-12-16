@@ -58,6 +58,7 @@ model WorkspaceMember {
   createdAt DateTime @default(now())
 
   @@unique([workspaceId, userId])
+  @@index([userId])
 }
 
 model Project {
@@ -73,6 +74,8 @@ model Project {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([workspaceId])
 }
 
 model Task {
@@ -97,6 +100,7 @@ model Task {
   updatedAt DateTime @updatedAt
 
   @@index([creatorId])
+  @@index([assigneeId])
   @@index([projectId, status, assigneeId])
   @@index([projectId, createdAt])
 }
