@@ -53,8 +53,13 @@ test("invalid page param does not return 500", async ({ ownerWorkspace }) => {
 });
 
 test("very large page returns empty list", async ({ ownerWorkspace }) => {
-  const res = await ownerWorkspace.user.request.get("/api/tasks?page=99999");
+  // The largest allowed page (10000, the same cap as MCP) past the end is an empty list...
+  const res = await ownerWorkspace.user.request.get("/api/tasks?page=10000");
   expect(res.status()).toBe(200);
   const body = await res.json();
   expect(body.data.items.length).toBe(0);
+
+  // ...and a page above the cap is a validation error, not a 500.
+  const overCap = await ownerWorkspace.user.request.get("/api/tasks?page=99999");
+  expect(overCap.status()).toBe(400);
 });
