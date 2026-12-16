@@ -38,3 +38,7 @@ Negative / known limitations:
 - Logs of a deleted task have `taskId` null and keep a `projectId` only, so consumers must filter by `projectId`, not through the task relation. The feeds show the title from `details` for `DELETED` rows; other orphaned rows show "Unknown task".
 - Legacy rows with neither `taskId` nor `projectId` cannot be attributed to a workspace and never appear in a feed.
 - Authorization uses the pre-write read, so a role or assignee change in the same window is not re-checked.
+
+## Amendment (2026-12-16): `expectedStatus` on every entry point
+
+The guard is no longer MCP-only. The REST status endpoint (`/api/tasks/[taskId]/status`) and the status server action accept an optional `expectedStatus`, and the web UI always sends the last server-confirmed status rather than the optimistic one. A mismatch returns 409 `CONFLICT` naming the current status; the UI shows that message and refreshes. The field stays optional so existing REST clients keep working, but a client that omits it gets no protection against lost updates.
