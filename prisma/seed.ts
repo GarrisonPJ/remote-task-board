@@ -7,6 +7,13 @@ const prisma = new PrismaClient({
 });
 
 async function main() {
+  // The seed wipes every table first, so refuse to run on a database that already has data.
+  if (!process.argv.includes("--force") && (await prisma.user.count()) > 0) {
+    console.error("Database already contains users; seeding would delete all data.");
+    console.error("Re-run with --force to wipe and reseed: pnpm db:seed --force");
+    process.exit(1);
+  }
+
   console.log("Seeding database with rich dataset...");
 
   // 清理旧数据（按外键顺序）
