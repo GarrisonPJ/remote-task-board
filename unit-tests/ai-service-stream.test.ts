@@ -83,4 +83,17 @@ describe("startTaskDraft stream composition", () => {
     expect(result.error).toBeUndefined();
     expect(result.tasks).toHaveLength(2);
   });
+
+  it("never emits more than the 8-task maximum, even when the model writes more", async () => {
+    const titles = Array.from({ length: 10 }, (_, i) => `Task ${i + 1}`);
+    const result = await run([{ text: answer(titles) }]);
+    expect(result.tasks).toHaveLength(8);
+    expect(result.error).toMatchObject({ code: "AI_BAD_OUTPUT" });
+  });
+
+  it("fails when the final answer has fewer tasks than were already emitted", async () => {
+    const result = await run([{ text: answer(["A", "B", "C"]), toolCall: true }, { text: answer(["A"]) }]);
+    expect(result.error).toMatchObject({ code: "AI_BAD_OUTPUT" });
+    expect(result.tasks.map((t) => t.title)).toEqual(["A", "B"]);
+  });
 });

@@ -32,7 +32,7 @@ import {
   type DraftContext,
 } from "@/lib/ai/draft-tasks";
 import { guardDraftItem, type GuardedItem } from "@/lib/ai/guards";
-import { draftTasksOutputSchema, type DraftAdjustment, type DraftItem } from "@/schemas/ai.schema";
+import { draftTasksOutputSchema, MAX_DRAFT_TASKS, type DraftAdjustment, type DraftItem } from "@/schemas/ai.schema";
 import { assertCanCreateTask, findProjectTaskTitles, searchProjectTasks } from "./task.service";
 import { findProjectMemberIds, listProjectMemberMatches } from "./workspace.service";
 import { admitAiRequest, completeAiRequest } from "./ai-usage.service";
@@ -168,7 +168,7 @@ export async function startTaskDraft(input: StartTaskDraftInput): Promise<Readab
     const { value } = await parsePartialJson(stepText);
     const tasks = (value as { tasks?: unknown } | undefined)?.tasks;
     if (!Array.isArray(tasks)) return;
-    while (emittedRaw.length < tasks.length - 1) {
+    while (emittedRaw.length < Math.min(tasks.length - 1, MAX_DRAFT_TASKS)) {
       const parsed = itemSchema.safeParse(tasks[emittedRaw.length]);
       if (!parsed.success) throw new AppError("AI_BAD_OUTPUT", "The AI returned an unusable response. Please try again.", 502);
       await emitItem(parsed.data);
@@ -202,6 +202,9 @@ export async function startTaskDraft(input: StartTaskDraftInput): Promise<Readab
   const finalize = async () => {
     if (streamError) throw streamError;
     const final = await result.output; // validated against draftTasksOutputSchema
+    if (final.tasks.length < emittedRaw.length) {
+      throw new AppError("AI_BAD_OUTPUT", "The AI returned an unusable response. Please try again.", 502);
+    }
     final.tasks.forEach((task, i) => {
       if (i < emittedRaw.length && emittedRaw[i] !== canonicalItem(task)) {
         throw new AppError("AI_BAD_OUTPUT", "The AI returned an unusable response. Please try again.", 502);

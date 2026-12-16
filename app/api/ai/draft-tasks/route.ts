@@ -6,6 +6,7 @@ import { readJson } from "@/lib/read-json";
 import { draftTasksInputSchema } from "@/schemas/ai.schema";
 import { startTaskDraft } from "@/services/ai.service";
 
+// Keep in sync with ROUTE_TIMEOUT_CAP_MS (lib/ai/draft-tasks.ts), which is this minus 5 s.
 export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {

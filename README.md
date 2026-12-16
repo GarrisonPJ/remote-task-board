@@ -278,7 +278,7 @@ The **AI Create** dialog turns free text into 1–8 task drafts, streamed as the
 | `AI_PROVIDER` | `openai-compatible` (also `mock`, `deepseek`) |
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | Server URL, model id, optional key |
 | `AI_REASONING_EFFORT` | For thinking models: `none` (default), `low`, `medium`, `xhigh`; `high` is rejected |
-| `AI_TIMEOUT_MS` | Total call timeout, default 30000, clamped to 5000..180000 |
+| `AI_TIMEOUT_MS` | Total call timeout, default 30000, clamped to 5000..180000 (the draft route caps it at 55000, its 60 s maxDuration minus 5 s) |
 | `AI_STRUCTURED_OUTPUT` | `auto` (default), `json_schema`, `json_object`, `prompt`. `auto` puts the schema in the prompt when tools are offered, because llama.cpp rejects `response_format` combined with tools |
 
 - **Quota:** per user, `AI_REQUESTS_PER_HOUR` (default 20) and `AI_REQUESTS_PER_DAY` (default 100). Every admitted attempt counts, including failed ones; over the limit the API returns `429` with `Retry-After`.

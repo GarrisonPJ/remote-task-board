@@ -278,7 +278,7 @@ claude mcp add --transport http remote-task-board http://localhost:3000/api/mcp 
 | `AI_PROVIDER` | `openai-compatible`（另有 `mock`、`deepseek`） |
 | `AI_BASE_URL`、`AI_MODEL`、`AI_API_KEY` | 服务地址、模型 ID、可选密钥 |
 | `AI_REASONING_EFFORT` | 面向思考型模型：`none`（默认）、`low`、`medium`、`xhigh`；`high` 会被拒绝 |
-| `AI_TIMEOUT_MS` | 调用总超时，默认 30000，限制在 5000..180000 |
+| `AI_TIMEOUT_MS` | 调用总超时，默认 30000，限制在 5000..180000（草稿路由上限 55000，即 60 秒 maxDuration 减 5 秒） |
 | `AI_STRUCTURED_OUTPUT` | `auto`（默认）、`json_schema`、`json_object`、`prompt`。提供工具时 `auto` 会把 schema 放进提示词，因为 llama.cpp 会拒绝 `response_format` 与工具同时使用 |
 
 - **配额：** 按用户计，`AI_REQUESTS_PER_HOUR`（默认 20）与 `AI_REQUESTS_PER_DAY`（默认 100）。每次被受理的请求都计数，包括失败的；超限时接口返回 `429` 并带 `Retry-After`。

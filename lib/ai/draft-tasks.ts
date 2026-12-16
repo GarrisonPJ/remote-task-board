@@ -204,9 +204,15 @@ function callSettings(input: DraftCallInput, timeoutSignal: AbortSignal) {
   };
 }
 
+/** The draft route's maxDuration (app/api/ai/draft-tasks/route.ts, 60 s) minus 5 s, so our timeout fires before the platform kills the request. */
+export const ROUTE_TIMEOUT_CAP_MS = 55_000;
+
+/** AI_TIMEOUT_MS, but never longer than the route may run. */
+export const streamTimeoutMs = () => Math.min(aiTimeoutMs(), ROUTE_TIMEOUT_CAP_MS);
+
 /** Streams the structured draft. Returns the streamText result, the timeout signal and the live tool trajectory. */
 export function streamDraftTasks(input: DraftCallInput, onError?: (error: unknown) => void) {
-  const timeoutSignal = AbortSignal.timeout(aiTimeoutMs());
+  const timeoutSignal = AbortSignal.timeout(streamTimeoutMs());
   const { settings, toolRun } = callSettings(input, timeoutSignal);
   const result = streamText({ ...settings, onError: ({ error }) => onError?.(error) });
   return {
