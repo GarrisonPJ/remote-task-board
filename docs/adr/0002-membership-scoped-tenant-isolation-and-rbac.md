@@ -39,3 +39,4 @@ Negative / known limitations:
 - Permission helpers are not fully centralised: project and workspace helpers (`canCreateProject`, `canManageWorkspace`, ...) are private to their service files rather than in `lib/constants.ts`.
 - The activity feed (`listRecentActivity` in `services/activity.service.ts`, used by the dashboard and `GET /api/activity`) filters via the task relation, so activity rows whose `taskId` was set to null (for example task deletions, see 0003) do not appear in that feed.
 - In `updateTask`, the priority permission check runs inside the transaction after the update statement; a failing check rolls the transaction back, but the ordering is unusual.
+- Assignee membership is validated before the task write, without a lock. Assigning a task to a member at the very instant that member is removed can leave the task assigned to a former member. The window is milliseconds and an OWNER can reassign the task; accepted for this project.
