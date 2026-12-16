@@ -23,16 +23,20 @@ export function CreateWorkspaceDialog({ variant = "sidebar" }: { variant?: "side
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setIsSubmitting(true);
-
-    const result = await createWorkspaceAction({ name });
-    setIsSubmitting(false);
-    if (!result.ok) {
-      toast.error(result.error.message);
-      return;
+    try {
+      const result = await createWorkspaceAction({ name });
+      if (!result.ok) {
+        toast.error(result.error.message);
+        return;
+      }
+      toast.success("Workspace created!");
+      setOpen(false);
+      setName("");
+    } catch {
+      toast.error("Network error. Please try again.");
+    } finally {
+      setIsSubmitting(false);
     }
-    toast.success("Workspace created!");
-    setOpen(false);
-    setName("");
   }
 
   return (

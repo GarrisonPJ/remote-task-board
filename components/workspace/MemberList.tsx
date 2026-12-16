@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ROLE_LABELS } from "@/lib/constants";
+import type { ActionResult } from "@/lib/action-result";
 import type { WorkspaceMemberDTO, WorkspaceRole } from "@/types/domain";
 
 const ADD_ROLE_ITEMS = { MEMBER: ROLE_LABELS.MEMBER, VIEWER: ROLE_LABELS.VIEWER };
@@ -32,41 +33,67 @@ export function MemberList({ workspaceId, currentUserRole, members }: Props) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<WorkspaceRole>("MEMBER");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
 
   async function handleAddMember(e: { preventDefault: () => void }) {
     e.preventDefault();
     setIsSubmitting(true);
-    const result = await addMemberAction(workspaceId, {
-      email,
-      role: role === "VIEWER" ? "VIEWER" : "MEMBER",
-    });
-    setIsSubmitting(false);
-    if (!result.ok) {
-      toast.error(result.error.message);
-      return;
+    try {
+      const result = await addMemberAction(workspaceId, {
+        email,
+        role: role === "VIEWER" ? "VIEWER" : "MEMBER",
+      });
+      if (!result.ok) {
+        toast.error(result.error.message);
+        return;
+      }
+      toast.success("Member added!");
+      setEmail("");
+      setRole("MEMBER");
+    } catch {
+      toast.error("Network error. Please try again.");
+    } finally {
+      setIsSubmitting(false);
     }
-    toast.success("Member added!");
-    setEmail("");
-    setRole("MEMBER");
   }
 
-  async function handleRemoveMember(memberId: string) {
+  // Runs a row action with a per-row pending flag so repeated clicks do nothing.
+  async function runRowAction(
+    memberId: string,
+    action: () => Promise<ActionResult<unknown>>,
+    successMessage: string,
+  ) {
+    if (pendingIds.has(memberId)) return;
+    setPendingIds((ids) => new Set(ids).add(memberId));
+    try {
+      const result = await action();
+      if (!result.ok) {
+        toast.error(result.error.message);
+        return;
+      }
+      toast.success(successMessage);
+    } catch {
+      toast.error("Network error. Please try again.");
+    } finally {
+      setPendingIds((ids) => {
+        const next = new Set(ids);
+        next.delete(memberId);
+        return next;
+      });
+    }
+  }
+
+  function handleRemoveMember(memberId: string) {
     if (!window.confirm("Are you sure you want to remove this member?")) return;
-    const result = await removeMemberAction(workspaceId, memberId);
-    if (!result.ok) {
-      toast.error(result.error.message);
-      return;
-    }
-    toast.success("Member removed");
+    return runRowAction(memberId, () => removeMemberAction(workspaceId, memberId), "Member removed");
   }
 
-  async function handleUpdateRole(memberId: string, newRole: WorkspaceRole) {
-    const result = await updateMemberRoleAction(workspaceId, memberId, { role: newRole });
-    if (!result.ok) {
-      toast.error(result.error.message);
-      return;
-    }
-    toast.success("Role updated");
+  function handleUpdateRole(memberId: string, newRole: WorkspaceRole) {
+    return runRowAction(
+      memberId,
+      () => updateMemberRoleAction(workspaceId, memberId, { role: newRole }),
+      "Role updated",
+    );
   }
 
   const isOwner = currentUserRole === "OWNER";
@@ -125,6 +152,7 @@ export function MemberList({ workspaceId, currentUserRole, members }: Props) {
                     items={ROLE_LABELS}
                     value={m.role}
                     onValueChange={(v) => handleUpdateRole(m.id, v as WorkspaceRole)}
+                    disabled={pendingIds.has(m.id)}
                   >
                     <SelectTrigger className="h-8 w-[110px] text-xs">
                       <SelectValue />
@@ -145,6 +173,7 @@ export function MemberList({ workspaceId, currentUserRole, members }: Props) {
                     variant="ghost"
                     size="sm"
                     onClick={() => handleRemoveMember(m.id)}
+                    disabled={pendingIds.has(m.id)}
                   >
                     Remove
                   </Button>

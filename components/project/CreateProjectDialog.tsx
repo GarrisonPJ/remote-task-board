@@ -26,21 +26,25 @@ export function CreateProjectDialog({ workspaceId }: Props) {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setIsSubmitting(true);
-
-    const result = await createProjectAction({
-      workspaceId,
-      name,
-      description: description || undefined,
-    });
-    setIsSubmitting(false);
-    if (!result.ok) {
-      toast.error(result.error.message);
-      return;
+    try {
+      const result = await createProjectAction({
+        workspaceId,
+        name,
+        description: description || undefined,
+      });
+      if (!result.ok) {
+        toast.error(result.error.message);
+        return;
+      }
+      toast.success("Project created!");
+      setOpen(false);
+      setName("");
+      setDescription("");
+    } catch {
+      toast.error("Network error. Please try again.");
+    } finally {
+      setIsSubmitting(false);
     }
-    toast.success("Project created!");
-    setOpen(false);
-    setName("");
-    setDescription("");
   }
 
   return (

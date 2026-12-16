@@ -46,18 +46,23 @@ export function CreateTokenForm() {
     e.preventDefault();
     setIsSubmitting(true);
     setError(null);
-    const result = await createApiTokenAction({
-      name,
-      access,
-      expiresInDays: Number(expiry) as 7 | 30 | 90 | 365,
-    });
-    setIsSubmitting(false);
-    if (!result.ok) {
-      setError(result.error.message);
-      return;
+    try {
+      const result = await createApiTokenAction({
+        name,
+        access,
+        expiresInDays: Number(expiry) as 7 | 30 | 90 | 365,
+      });
+      if (!result.ok) {
+        setError(result.error.message);
+        return;
+      }
+      setRevealed(result.data.token);
+      setName("");
+    } catch {
+      toast.error("Network error. Please try again.");
+    } finally {
+      setIsSubmitting(false);
     }
-    setRevealed(result.data.token);
-    setName("");
   }
 
   const command = revealed
