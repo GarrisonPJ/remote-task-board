@@ -8,6 +8,7 @@ import { CreateProjectDialog } from "@/components/project/CreateProjectDialog";
 import { TaskList } from "@/components/task/TaskList";
 import { MemberList } from "@/components/workspace/MemberList";
 import { WorkspaceDeleteButton } from "@/components/workspace/WorkspaceDeleteButton";
+import { WorkspaceLeaveButton } from "@/components/workspace/WorkspaceLeaveButton";
 import Link from "next/link";
 
 export default async function WorkspaceDetailPage({
@@ -40,9 +41,12 @@ export default async function WorkspaceDetailPage({
             Role: {workspace.role}
           </p>
         </div>
-        {workspace.role === "OWNER" && (
-          <WorkspaceDeleteButton workspaceId={workspaceId} />
-        )}
+        <div className="flex items-center gap-2">
+          <WorkspaceLeaveButton workspaceId={workspaceId} />
+          {workspace.role === "OWNER" && (
+            <WorkspaceDeleteButton workspaceId={workspaceId} />
+          )}
+        </div>
       </div>
 
       <section>

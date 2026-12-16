@@ -16,6 +16,7 @@ import {
   deleteWorkspace,
   addMember,
   removeMember,
+  leaveWorkspace,
   updateMemberRole,
 } from "@/services/workspace.service";
 import type { WorkspaceDTO } from "@/types/domain";
@@ -89,4 +90,19 @@ export async function updateMemberRoleAction(
     revalidateApp();
     return null;
   });
+}
+
+export async function leaveWorkspaceAction(
+  workspaceId: string
+): Promise<ActionResult<null>> {
+  // Redirect target is fixed server-side; redirect() must stay outside runAction.
+  const result = await runAction(async () => {
+    const user = await requireUser();
+    const id = idSchema.parse(workspaceId);
+    await leaveWorkspace(id, user.id);
+    return null;
+  });
+  if (!result.ok) return result;
+  revalidateApp();
+  redirect("/dashboard");
 }

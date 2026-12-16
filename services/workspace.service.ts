@@ -222,6 +222,38 @@ async function lockWorkspaceOwners(tx: Tx, workspaceId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`workspace-owners:${workspaceId}`}))`;
 }
 
+/**
+ * Shared tail of removeMember and leaveWorkspace; run inside a transaction that holds
+ * lockWorkspaceOwners. Refuses to drop the last OWNER, unassigns the member's tasks in this
+ * workspace (keeping the invariant that an assignee is a member) and deletes the membership.
+ * The unassignment is a system action, so no ActivityLog rows are written.
+ */
+async function deleteMembership(
+  tx: Tx,
+  workspaceId: string,
+  target: { id: string; userId: string; role: WorkspaceRole }
+): Promise<void> {
+  if (target.role === "OWNER") {
+    const ownerCount = await tx.workspaceMember.count({
+      where: { workspaceId, role: "OWNER" },
+    });
+    if (ownerCount <= 1) {
+      throw new AppError(
+        "LAST_OWNER",
+        "Cannot remove the last owner of a workspace.",
+        400
+      );
+    }
+  }
+
+  await tx.task.updateMany({
+    where: { assigneeId: target.userId, project: { workspaceId } },
+    data: { assigneeId: null },
+  });
+
+  await tx.workspaceMember.delete({ where: { id: target.id } });
+}
+
 // ============================================================
 // removeMember (OWNER only)
 // ============================================================
@@ -245,28 +277,24 @@ export async function removeMember(
     });
     if (!target || target.workspaceId !== workspaceId) throw new NotFoundError("Member");
 
-    // Prevent removing the last OWNER of a workspace.
-    if (target.role === "OWNER") {
-      const ownerCount = await tx.workspaceMember.count({
-        where: { workspaceId, role: "OWNER" },
-      });
-      if (ownerCount <= 1) {
-        throw new AppError(
-          "LAST_OWNER",
-          "Cannot remove the last owner of a workspace.",
-          400
-        );
-      }
-    }
+    await deleteMembership(tx, workspaceId, target);
+  });
+}
 
-    // Keep the invariant that a task's assignee is a member of its workspace. This is a
-    // system unassignment, so no ActivityLog rows are written. Other workspaces are untouched.
-    await tx.task.updateMany({
-      where: { assigneeId: target.userId, project: { workspaceId } },
-      data: { assigneeId: null },
+// ============================================================
+// leaveWorkspace (any member)
+// ============================================================
+
+export async function leaveWorkspace(workspaceId: string, actorId: string): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await lockWorkspaceOwners(tx, workspaceId);
+
+    const membership = await tx.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId: actorId } },
     });
+    if (!membership) throw new NotFoundError("Workspace");
 
-    await tx.workspaceMember.delete({ where: { id: memberId } });
+    await deleteMembership(tx, workspaceId, membership);
   });
 }
 
