@@ -12,20 +12,18 @@ import { getCurrentUser } from "@/services/auth.service";
 
 /**
  * Reads session_id from cookie and returns the authenticated user.
- * Returns null (not throw) so callers can decide how to handle unauthenticated state.
+ * Returns null (not throw) when there is no cookie or no valid session, so callers can decide how to
+ * handle unauthenticated state. Unexpected errors are not swallowed.
  * Wrapped in React `cache()` so the layout and page of one request share a single lookup.
  */
 export const getUserFromSession = cache(async (): Promise<UserDTO | null> => {
-  try {
-    const cookieStore = await cookies();
-    const sessionCookie = cookieStore.get("session_id");
-    if (!sessionCookie?.value) return null;
+  const cookieStore = await cookies();
+  const sessionCookie = cookieStore.get("session_id");
+  if (!sessionCookie?.value) return null;
 
-    // Delegates DB logic to auth service (single code path with login/register/logout)
-    return await getCurrentUser(sessionCookie.value);
-  } catch {
-    return null;
-  }
+  // Delegates DB logic to auth service (single code path with login/register/logout).
+  // Errors (database outage, Next.js internals) propagate; only "no valid session" is null.
+  return await getCurrentUser(sessionCookie.value);
 });
 
 export async function requireUser() {

@@ -1,20 +1,17 @@
 /**
  * POST /api/auth/logout
  *
- * Clears the session: validates auth → deletes session from DB → clears cookie.
- * The cookie is cleared even when no valid session_id is found server-side.
+ * Clears the session: deletes the session row (if any) and the cookie.
+ * Works for expired or unknown sessions too, so a stale cookie can always be cleared.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { fail } from "@/lib/api-response";
-import { requireUser } from "@/lib/auth";
 import { logout } from "@/services/auth.service";
 import { SESSION_COOKIE_OPTIONS } from "@/lib/cookie-options";
 
 export async function POST(req: NextRequest) {
   try {
-    await requireUser();
-
     const sessionId = req.cookies.get("session_id")?.value;
     if (sessionId) await logout(sessionId);
 
