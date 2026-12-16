@@ -68,8 +68,8 @@ export const listTasksQuerySchema = z.object({
     .optional(),
   priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
   assigneeId: z.string().optional(),
-  q: z.string().optional(),
-  page: z.coerce.number().int().positive().default(1),
+  q: z.string().max(200).optional(),
+  page: z.coerce.number().int().positive().max(10000).default(1),
   pageSize: z.coerce.number().int().positive().max(100).default(20),
   cursor: z.string().optional(),
 });

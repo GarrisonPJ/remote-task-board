@@ -39,7 +39,8 @@ export async function listTasks(
   if (assigneeId) where.assigneeId = assigneeId;
   if (q) {
     where.title = {
-      contains: q,
+      // Prisma does not escape LIKE wildcards; make %, _ and \ literal.
+      contains: q.replace(/[%_\\]/g, "\\$&"),
       mode: "insensitive",
     };
   }
