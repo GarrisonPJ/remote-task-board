@@ -28,6 +28,7 @@ export default defineConfig({
     env: {
       DATABASE_URL: process.env.DATABASE_URL ?? "",
       AI_PROVIDER: "mock",
+      RATE_LIMIT_DISABLED: "1", // the suite logs in many times from one IP
     },
   },
 });

@@ -1,6 +1,8 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
+import { RATE_LIMITS } from "@/lib/constants";
+import { hitRateLimit, peekRateLimit } from "@/services/rate-limit.service";
 import type { RegisterInput, LoginInput } from "@/schemas/auth.schema";
 import type { UserDTO } from "@/types/domain";
 
@@ -9,8 +11,10 @@ export interface AuthResult {
   sessionId: string;
 }
 
-export async function register(input: RegisterInput): Promise<AuthResult> {
+export async function register(input: RegisterInput, ip: string): Promise<AuthResult> {
   cleanupExpiredSessions().catch(() => {}); // Naturally throttled by low frequency of registrations
+  const { limit, windowMs } = RATE_LIMITS.registerIp;
+  await hitRateLimit(`register-ip:${ip}`, limit, windowMs);
   const existing = await prisma.user.findUnique({
     where: { email: input.email },
   });
@@ -50,19 +54,27 @@ export async function register(input: RegisterInput): Promise<AuthResult> {
   return { user, sessionId };
 }
 
-export async function login(input: LoginInput): Promise<AuthResult> {
+export async function login(input: LoginInput, ip: string): Promise<AuthResult> {
   cleanupExpiredSessions().catch(() => {}); // Naturally throttled by low frequency of logins
+  await hitRateLimit(`login-ip:${ip}`, RATE_LIMITS.loginIp.limit, RATE_LIMITS.loginIp.windowMs);
+  // Only failures count (ADR 0010): the shared demo account's password is public.
+  const failureKey = `login-fail:${input.email}:${ip}`;
+  const failures = RATE_LIMITS.loginFailure;
+  await peekRateLimit(failureKey, failures.limit, failures.windowMs);
+
   const user = await prisma.user.findUnique({
     where: { email: input.email },
     select: { id: true, name: true, email: true, passwordHash: true },
   });
 
   if (!user) {
+    await hitRateLimit(failureKey, failures.limit, failures.windowMs);
     throw new AppError("INVALID_CREDENTIALS", "Invalid email or password.", 401);
   }
 
   const passwordMatch = await bcrypt.compare(input.password, user.passwordHash);
   if (!passwordMatch) {
+    await hitRateLimit(failureKey, failures.limit, failures.windowMs);
     throw new AppError("INVALID_CREDENTIALS", "Invalid email or password.", 401);
   }
 
@@ -110,5 +122,9 @@ export async function cleanupExpiredSessions(): Promise<void> {
 
   await prisma.session.deleteMany({
     where: { expiresAt: { lt: new Date() } },
+  });
+  // Rate-limit windows are at most an hour long; a day of history is far more than needed.
+  await prisma.rateLimit.deleteMany({
+    where: { windowStart: { lt: new Date(now - 24 * 60 * 60 * 1000) } },
   });
 }

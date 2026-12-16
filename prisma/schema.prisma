@@ -211,3 +211,12 @@ enum ApiTokenAccess {
   READ_ONLY
   READ_WRITE
 }
+
+model RateLimit {
+  key         String
+  windowStart DateTime
+  count       Int
+
+  @@id([key, windowStart])
+  @@index([windowStart])
+}

@@ -1,7 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { createSession, createUser } from "./helpers/factories";
 
+// Each call gets its own IP so these tests never share rate-limit counters.
+const ip = () => `test-${randomUUID()}`;
 const HOUR = 60 * 60 * 1000;
 const past = () => new Date(Date.now() - HOUR);
 const future = () => new Date(Date.now() + 24 * HOUR);
@@ -22,14 +25,14 @@ describe("expired-session cleanup (ADR 0004)", () => {
   it("login() deletes expired sessions and keeps valid ones", async () => {
     const seed = await freshAuth();
     const email = `login-${Date.now()}@example.test`;
-    await seed.register({ name: "L", email, password: "password123" });
+    await seed.register({ name: "L", email, password: "password123" }, ip());
 
     // New module instance = fresh throttle (as in a new process).
     const auth = await freshAuth();
     const bystander = await createUser();
     const expired = await createSession(bystander.id, past());
     const valid = await createSession(bystander.id, future());
-    const result = await auth.login({ email, password: "password123" });
+    const result = await auth.login({ email, password: "password123" }, ip());
 
     await vi.waitFor(async () => expect(await exists(expired.id)).toBe(false));
     expect(await exists(valid.id)).toBe(true);
@@ -42,11 +45,10 @@ describe("expired-session cleanup (ADR 0004)", () => {
     const expired = await createSession(u.id, past());
     const valid = await createSession(u.id, future());
 
-    const { sessionId } = await auth.register({
-      name: "R",
-      email: `reg-${Date.now()}@example.test`,
-      password: "password123",
-    });
+    const { sessionId } = await auth.register(
+      { name: "R", email: `reg-${Date.now()}@example.test`, password: "password123" },
+      ip()
+    );
 
     await vi.waitFor(async () => expect(await exists(expired.id)).toBe(false));
     expect(await exists(valid.id)).toBe(true);
@@ -57,7 +59,7 @@ describe("expired-session cleanup (ADR 0004)", () => {
     const auth = await freshAuth();
     const u = await createUser();
     const expired = await createSession(u.id, past());
-    await expect(auth.login({ email: "nobody@example.test", password: "x" })).rejects.toMatchObject({
+    await expect(auth.login({ email: "nobody@example.test", password: "x" }, ip())).rejects.toMatchObject({
       code: "INVALID_CREDENTIALS",
       statusCode: 401,
     });
@@ -107,9 +109,9 @@ describe("expired-session cleanup (ADR 0004)", () => {
   it("login with a wrong password is INVALID_CREDENTIALS and creates no session", async () => {
     const auth = await freshAuth();
     const email = `pw-${Date.now()}@example.test`;
-    const { user } = await auth.register({ name: "P", email, password: "password123" });
+    const { user } = await auth.register({ name: "P", email, password: "password123" }, ip());
     const before = await prisma.session.count({ where: { userId: user.id } });
-    await expect(auth.login({ email, password: "wrong-password" })).rejects.toMatchObject({
+    await expect(auth.login({ email, password: "wrong-password" }, ip())).rejects.toMatchObject({
       code: "INVALID_CREDENTIALS",
     });
     expect(await prisma.session.count({ where: { userId: user.id } })).toBe(before);

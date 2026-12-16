@@ -1,7 +1,9 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { authenticateApiToken } from "@/services/api-token.service";
 import { createMcpServer } from "@/lib/mcp/server";
-import { UnauthorizedError } from "@/lib/errors";
+import { RateLimitError, UnauthorizedError } from "@/lib/errors";
+import { RATE_LIMITS } from "@/lib/constants";
+import { hitRateLimit } from "@/services/rate-limit.service";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -30,6 +32,13 @@ export async function POST(request: Request) {
     // Only auth failures are 401; anything else (e.g. DB down) must surface as a 500.
     if (!(error instanceof UnauthorizedError)) throw error;
     return json(401, "Unauthorized.", { "WWW-Authenticate": 'Bearer realm="remote-task-board"' });
+  }
+
+  try {
+    await hitRateLimit(`mcp-token:${auth.tokenId}`, RATE_LIMITS.mcpToken.limit, RATE_LIMITS.mcpToken.windowMs);
+  } catch (error) {
+    if (!(error instanceof RateLimitError)) throw error;
+    return json(429, error.message, { "Retry-After": String(error.retryAfterSeconds) });
   }
 
   const server = createMcpServer({ userId: auth.userId, access: auth.access });

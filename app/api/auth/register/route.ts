@@ -5,6 +5,7 @@
  */
 
 import { readJson } from "@/lib/read-json";
+import { getClientIp } from "@/lib/client-ip";
 import { NextRequest, NextResponse } from "next/server";
 import { fail } from "@/lib/api-response";
 import { registerSchema } from "@/schemas/auth.schema";
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = await readJson(req);
     const input = registerSchema.parse(body);
-    const { user, sessionId } = await register(input);
+    const { user, sessionId } = await register(input, getClientIp(req.headers));
 
     const response = NextResponse.json(
       { success: true, data: user },

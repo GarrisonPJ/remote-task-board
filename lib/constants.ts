@@ -69,3 +69,17 @@ export const PRIORITY_LABELS: Record<string, string> = {
   HIGH: "High",
   URGENT: "Urgent",
 };
+
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+/** Fixed-window limits enforced by services/rate-limit.service.ts (see ADR 0010). */
+export const RATE_LIMITS = {
+  /** Failed logins per email + IP. */
+  loginFailure: { limit: 5, windowMs: 15 * MINUTE_MS },
+  /** All login requests per IP. */
+  loginIp: { limit: 100, windowMs: 15 * MINUTE_MS },
+  registerIp: { limit: 10, windowMs: HOUR_MS },
+  /** MCP requests per API token. */
+  mcpToken: { limit: 120, windowMs: MINUTE_MS },
+};
