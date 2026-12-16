@@ -16,6 +16,8 @@
  *     status (ADR 0007). The first chunk, `{"tasks":[`, is written right after it.
  *   - The final object is validated by the AI SDK; items streamed early must equal their validated
  *     counterparts, otherwise the stream fails with AI_BAD_OUTPUT.
+ *   - A failure after the first text part cannot change the HTTP status, so the JSON is still closed normally:
+ *     `],"adjustments":[...],"error":{"code","message"}}`. Tasks received before it stay valid drafts.
  */
 
 import { parsePartialJson, type LanguageModel } from "ai";
@@ -206,8 +208,8 @@ export async function startTaskDraft(input: StartTaskDraftInput): Promise<Readab
       }
     });
     for (const task of final.tasks.slice(emittedRaw.length)) await emitItem(task);
-    ready.push(`],"adjustments":${JSON.stringify(adjustments)}}`);
     const usage = await result.totalUsage;
+    ready.push(`],"adjustments":${JSON.stringify(adjustments)}}`);
     await complete("SUCCEEDED", { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens });
     finished = true;
   };
@@ -227,7 +229,12 @@ export async function startTaskDraft(input: StartTaskDraftInput): Promise<Readab
         if (finished) controller.close();
       } catch (error) {
         const mapped = await failWith(error);
-        controller.error(mapped);
+        if (mapped.code === AI_ABORTED_CODE) return controller.error(mapped); // the client is gone
+        // Status 200 is already sent: flush what was ready and close the JSON with a terminal error.
+        const { code, message } = mapped;
+        for (const chunk of ready.splice(0)) controller.enqueue(chunk);
+        controller.enqueue(`],"adjustments":${JSON.stringify(adjustments)},"error":${JSON.stringify({ code, message })}}`);
+        controller.close();
       }
     },
     async cancel() {

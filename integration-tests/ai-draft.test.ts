@@ -106,10 +106,11 @@ describe("startTaskDraft", () => {
     expect(row).toMatchObject({ status: "FAILED", errorCode: "AI_UNAVAILABLE" });
   });
 
-  it("schema-invalid output ends the stream with an error and usage FAILED AI_BAD_OUTPUT", async () => {
+  it("schema-invalid output ends the JSON with a terminal error and usage FAILED AI_BAD_OUTPUT", async () => {
     const bad = JSON.stringify({ tasks: [{ title: "", priority: "HIGH" }] });
     const stream = await startTaskDraft({ ...base(), model: streamingModel(split(bad)) });
-    await expect(readAll(stream)).rejects.toMatchObject({ code: "AI_BAD_OUTPUT", statusCode: 502 });
+    const body = JSON.parse((await readAll(stream)).join(""));
+    expect(body).toMatchObject({ tasks: [], error: { code: "AI_BAD_OUTPUT" } });
     const [row] = await usageRows();
     expect(row).toMatchObject({ status: "FAILED", errorCode: "AI_BAD_OUTPUT" });
   });

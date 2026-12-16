@@ -22,6 +22,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { PRIORITY_LABELS } from "@/lib/constants";
+import { salvageDrafts } from "@/lib/ai/salvage-drafts";
 import {
   draftTasksResponseSchema,
   toTaskDraft,
@@ -40,7 +41,6 @@ type Props = {
 const UNASSIGNED_VALUE = "__UNASSIGNED__";
 
 const MAX_TEXT = 2000;
-const itemSchema = draftTasksResponseSchema.shape.tasks.element;
 type DraftItem = DraftResponseItem;
 
 type EditableDraft = {
@@ -53,13 +53,6 @@ type EditableDraft = {
   duplicateOfTitle: string | null;
   include: boolean;
 };
-
-type PartialItem = Partial<{
-  title: string;
-  description: string | null;
-  priority: string;
-  dueDate: string | null;
-}> | undefined;
 
 /** Error thrown by the custom fetch for non-2xx responses from the draft route. */
 class AiRequestError extends Error {
@@ -98,23 +91,26 @@ function formatWait(seconds: number | null): string {
 
 const BAD_OUTPUT = "The AI returned an unusable draft — try rephrasing";
 
-function friendlyError(error: Error): string {
-  if (error instanceof AiRequestError) {
-    switch (error.code) {
-      case "RATE_LIMITED":
-        return `AI limit reached — try again in ${formatWait(error.retryAfterSeconds)}`;
-      case "AI_NOT_CONFIGURED":
-        return "AI drafting is not configured on this server.";
-      case "AI_TIMEOUT":
-        return "The AI took too long to respond — try again.";
-      case "AI_UNAVAILABLE":
-        return "The AI service is unavailable right now — try again shortly.";
-      case "AI_BAD_OUTPUT":
-        return BAD_OUTPUT;
-      default:
-        return error.message || "AI drafting failed.";
-    }
+/** Maps an API error code (HTTP error body or the stream's terminal `error`) to the text shown to the user. */
+function messageForCode(code: string, message: string, retryAfterSeconds: number | null = null): string {
+  switch (code) {
+    case "RATE_LIMITED":
+      return `AI limit reached — try again in ${formatWait(retryAfterSeconds)}`;
+    case "AI_NOT_CONFIGURED":
+      return "AI drafting is not configured on this server.";
+    case "AI_TIMEOUT":
+      return "The AI took too long to respond — try again.";
+    case "AI_UNAVAILABLE":
+      return "The AI service is unavailable right now — try again shortly.";
+    case "AI_BAD_OUTPUT":
+      return BAD_OUTPUT;
+    default:
+      return message || "AI drafting failed.";
   }
+}
+
+function friendlyError(error: Error): string {
+  if (error instanceof AiRequestError) return messageForCode(error.code, error.message, error.retryAfterSeconds);
   return "AI drafting failed. Check your connection and try again.";
 }
 
@@ -142,16 +138,6 @@ function adjustmentNotices(adjustments: DraftAdjustment[]): string[] {
   return notices;
 }
 
-/** Keeps only fully valid items (a cut-off last item is dropped). */
-function validItems(items: PartialItem[] | undefined): DraftItem[] {
-  const out: DraftItem[] = [];
-  for (const raw of items ?? []) {
-    const parsed = itemSchema.safeParse(raw);
-    if (parsed.success) out.push(parsed.data);
-  }
-  return out;
-}
-
 export function AiTaskDialog({ projectId, members = [] }: Props) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -161,7 +147,7 @@ export function AiTaskDialog({ projectId, members = [] }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [notices, setNotices] = useState<string[]>([]);
-  const latestTasks = useRef<PartialItem[] | undefined>(undefined);
+  const latestTasks = useRef<unknown[] | undefined>(undefined);
 
   const { object, submit, stop, clear } = useObject({
     api: "/api/ai/draft-tasks",
@@ -171,11 +157,16 @@ export function AiTaskDialog({ projectId, members = [] }: Props) {
     onFinish: ({ object: final }) => {
       setStreaming(false);
       if (final) {
+        // The server only streams finished items, so all of them are kept even after a terminal error.
         setDrafts(final.tasks.map(toEditable));
         setNotices(adjustmentNotices(final.adjustments ?? []));
+        if (!final.error) return;
+        const message = messageForCode(final.error.code, final.error.message);
+        if (final.tasks.length === 0) fail(message);
+        else setError(message);
         return;
       }
-      const salvaged = validItems(latestTasks.current);
+      const salvaged = salvageDrafts(latestTasks.current, false);
       if (salvaged.length > 0) {
         setDrafts(salvaged.map(toEditable));
         setError(BAD_OUTPUT);
@@ -186,7 +177,7 @@ export function AiTaskDialog({ projectId, members = [] }: Props) {
   });
 
   useEffect(() => {
-    latestTasks.current = object?.tasks as PartialItem[] | undefined;
+    latestTasks.current = object?.tasks;
   }, [object]);
 
   function fail(message: string) {
@@ -226,7 +217,7 @@ export function AiTaskDialog({ projectId, members = [] }: Props) {
     stop();
     setStreaming(false);
     setNotices([]);
-    const salvaged = validItems(latestTasks.current);
+    const salvaged = salvageDrafts(latestTasks.current, false);
     if (salvaged.length > 0) setDrafts(salvaged.map(toEditable));
     else setStep("text");
   }
@@ -278,7 +269,7 @@ export function AiTaskDialog({ projectId, members = [] }: Props) {
     }
   }
 
-  const partialTasks = (object?.tasks ?? []) as PartialItem[];
+  const partialTasks = object?.tasks ?? [];
 
   return (
     <Dialog

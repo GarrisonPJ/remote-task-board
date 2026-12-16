@@ -34,8 +34,10 @@ const draftItemSchema = z.object({
     .describe("Id returned by search_tasks of an existing task this draft duplicates. null when it is not a duplicate."),
 });
 
+export const MAX_DRAFT_TASKS = 8;
+
 export const draftTasksOutputSchema = z.object({
-  tasks: draftItemSchema.array().min(1).max(8).describe("1 to 8 tasks extracted from the request."),
+  tasks: draftItemSchema.array().min(1).max(MAX_DRAFT_TASKS).describe("1 to 8 tasks extracted from the request."),
 });
 
 /** A streamed item: the guarded draft plus the server-resolved title of the task it duplicates (never from the model). */
@@ -53,13 +55,18 @@ export const draftAdjustmentSchema = z.object({
   reason: z.enum(DRAFT_ADJUSTMENT_REASONS),
 });
 
+/** Terminal error of a stream that failed after its first task text (the HTTP status was already 200). */
+export const draftStreamErrorSchema = z.object({ code: z.string(), message: z.string() });
+
 /**
- * What the draft route streams to the client: the model-facing output plus the server's adjustments.
- * Use this (not draftTasksOutputSchema) with useObject to read adjustments.
+ * What the draft route streams to the client: the model-facing output plus the server's adjustments and, when
+ * the stream failed midway, a terminal `error`. `tasks` may be empty then. Use this (not draftTasksOutputSchema)
+ * with useObject to read adjustments and the error.
  */
 export const draftTasksResponseSchema = z.object({
-  tasks: responseItemSchema.array().min(1).max(8),
+  tasks: responseItemSchema.array().max(MAX_DRAFT_TASKS),
   adjustments: draftAdjustmentSchema.array().optional(),
+  error: draftStreamErrorSchema.optional(),
 });
 
 export type DraftAdjustment = z.infer<typeof draftAdjustmentSchema>;

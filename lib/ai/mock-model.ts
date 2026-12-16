@@ -4,6 +4,8 @@ import type { LanguageModel } from "ai";
  * Deterministic offline model. Only used when AI_PROVIDER=mock (e2e / local dev without a key).
  * Splits the request into up to 8 drafts and streams the JSON in several delayed chunks.
  *
+ * Failure path: a request containing MOCK_BAD_OUTPUT_MARKER streams one valid and one invalid task (e2e / tests).
+ *
  * Tool path: when the call offers find_members and the request names a person ("assign to Bob", "@Bob"),
  * the first step is a find_members tool call per distinct name; once the results are in the prompt, the
  * answer carries assigneeId for names that matched exactly one member. Otherwise behaviour is unchanged.
@@ -71,6 +73,9 @@ function resolvedAssignees(prompt: PromptMessage[], names: string[]): Map<string
   return out;
 }
 
+/** Put this in the request to get a first valid task followed by an invalid one: the stream starts, then fails validation. */
+export const MOCK_BAD_OUTPUT_MARKER = "[mock:bad-output]";
+
 export function mockDraftJson(requestText: string, assignees?: Map<string, string>): string {
   const segments = requestText
     .split(/[\n;；]+/)
@@ -115,6 +120,10 @@ type Plan = { kind: "tool-calls"; names: string[] } | { kind: "answer"; text: st
 
 function plan(options: CallOptions): Plan {
   const requestText = extractRequestText(options.prompt);
+  if (requestText.includes(MOCK_BAD_OUTPUT_MARKER)) {
+    const task = { title: "Valid task", priority: "MEDIUM", dueDate: null };
+    return { kind: "answer", text: JSON.stringify({ tasks: [task, { ...task, title: "" }] }) };
+  }
   const names = options.tools?.some((t) => t.name === "find_members") ? mentionedNames(requestText) : [];
   if (names.length === 0) return { kind: "answer", text: mockDraftJson(requestText) };
   const assignees = resolvedAssignees(options.prompt, names);
