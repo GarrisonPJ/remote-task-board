@@ -153,3 +153,41 @@ describe("email normalization", () => {
     expect(await prisma.workspaceMember.count({ where: { workspaceId: workspace.id } })).toBe(2);
   });
 });
+
+describe("request size and password length", () => {
+  const big = "x".repeat(64 * 1024 + 1);
+
+  it("413 when a JSON body is over 64 KB, whether or not Content-Length is declared", async () => {
+    const noHeader = await registerRoute(post("/api/auth/register", { name: big }, uniqueIp()));
+    expect(noHeader.status).toBe(413);
+    expect((await noHeader.json()).error.code).toBe("PAYLOAD_TOO_LARGE");
+
+    const declared = await registerRoute(
+      post("/api/auth/register", {}, uniqueIp(), { "content-length": String(big.length) })
+    );
+    expect(declared.status).toBe(413);
+  });
+
+  it("413 when the MCP request declares more than 256 KB", async () => {
+    const res = await mcpRoute(
+      new Request("http://localhost:3000/api/mcp", {
+        method: "POST",
+        body: "{}",
+        headers: { "content-length": String(256 * 1024 + 1) },
+      })
+    );
+    expect(res.status).toBe(413);
+  });
+
+  it("rejects a password longer than 72 bytes, which bcrypt would silently truncate", async () => {
+    const res = await registerRoute(
+      post(
+        "/api/auth/register",
+        { name: "Long", email: uniqueEmail(), password: "é".repeat(37) }, // 37 chars, 74 bytes
+        uniqueIp()
+      )
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("VALIDATION_ERROR");
+  });
+});

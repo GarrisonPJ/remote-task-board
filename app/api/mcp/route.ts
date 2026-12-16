@@ -8,6 +8,8 @@ import { hitRateLimit } from "@/services/rate-limit.service";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+const MAX_BODY_BYTES = 256 * 1024;
+
 const json = (status: number, message: string, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }), {
     status,
@@ -23,6 +25,10 @@ export async function POST(request: Request) {
   const origin = request.headers.get("origin");
   if (origin !== null && origin !== new URL(request.url).origin) {
     return json(403, "Forbidden: invalid Origin.");
+  }
+
+  if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) {
+    return json(413, "Request body is too large.");
   }
 
   let auth;
