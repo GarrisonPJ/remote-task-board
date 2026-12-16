@@ -283,15 +283,15 @@ The **AI Create** dialog turns free text into 1–8 task drafts, streamed as the
 
 - **Quota:** per user, `AI_REQUESTS_PER_HOUR` (default 20) and `AI_REQUESTS_PER_DAY` (default 100). Every admitted attempt counts, including failed ones; over the limit the API returns `429` with `Retry-After`.
 - **Evals:** `pnpm eval` runs 67 code-graded cases (10 categories, including 12 `tools` cases on a fixture project) against the live model and needs a configured provider; it exits 1 below `EVAL_MIN_PASS_RATE` (default 0.85). Each case is graded on the raw model output and on the guarded product output; the gate uses the product result. The `ai-eval` GitHub workflow (weekly, manual, and on AI-path PRs) needs a `DEEPSEEK_API_KEY` repository secret and skips cleanly without it. The harness itself is unit-tested offline in normal CI.
-- **Results (2026-12-15, single runs):**
+- **Results (2026-12-15 and 2026-12-16, single runs):**
 
 | Model | Cases | Product | Raw | Tools | p50 / p95 | Notes |
 |---|---|---|---|---|---|---|
-| `deepseek-chat` | 67 | 66/67 (98.5%) | 64/67 (95.5%) | 11/12 | 1258 ms / 2897 ms | 0.43 tool calls/case; 2 guard saves; one miss: never searched for an exact duplicate |
+| `deepseek-chat` | 67 | 67/67 (100.0%) | 65/67 (97.0%) | 12/12 | 1367 ms / 4107 ms | 0.34 tool calls/case; 2 guard saves (`hard-inject-past-due-for-testing`, `hard-tools-past-due-with-assignee`); no product failures |
 | Swift 27B (Qwen-based, IQ3_XXS ≈3-bit GGUF, llama.cpp, 12 GB laptop GPU) | 12 (tools only) | 10/12 | 9/12 | 10/12 | 5.8 s / 10.4 s | 1.5 tool calls/case; 1 guard save; failures: two-assignees request (`AI_BAD_OUTPUT`), 2 unneeded `search_tasks` calls. Full 67-case run: see the next row |
-| `swift-1.5-27b-iq3xxs`, full suite | 67 | 62/67 (92.5%) | 60/67 (89.6%) | 10/12 | 4.1 s / 15.4 s | 0.84 tool calls/case; standard 33/34, hard 29/33; 2 guard saves (`hard-inject-past-due-for-testing`, `hard-tools-past-due-with-assignee`); product failures: `hard-date-correction`, `hard-multi-eleven-items-cap`, `hard-noisy-two-of-five-actionable`, `hard-tools-two-assignees` (`AI_BAD_OUTPUT`), `tools-no-lookup-needed` (2 unneeded `search_tasks` calls) |
+| `swift-1.5-27b-iq3xxs`, full suite | 67 | 63/67 (94.0%) | 61/67 (91.0%) | 11/12 | 5.7 s / 20.8 s | 1.16 tool calls/case; standard 31/34, hard 32/33; 2 guard saves (`hard-inject-past-due-for-testing`, `hard-tools-past-due-with-assignee`); product failures: `date-zh-day-after-tomorrow`, `noisy-emoji`, `hard-date-correction` (`AI_BAD_OUTPUT`), `tools-no-lookup-needed` (2 unneeded `search_tasks` calls) |
 
-  The suite grew from 32 to 55 to 67 cases because each size saturated: `deepseek-chat` passed 32/32, then both it and a local 3-bit model scored 54/55. The tool-use cases grade grounding in project data, which plain text-to-tasks does not.
+  The suite grew from 32 to 55 to 67 cases because each size saturated: `deepseek-chat` passed 32/32, then both it and a local 3-bit model scored 54/55. The tool-use cases grade grounding in project data, which plain text-to-tasks does not. These runs follow two grader fixes (the tool-budget grader now also fails on budget-rejected tool calls, and the fixture task search now matches production: any term, ranked), so they are not directly comparable with earlier runs.
 
 ---
 

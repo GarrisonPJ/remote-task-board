@@ -283,15 +283,15 @@ claude mcp add --transport http remote-task-board http://localhost:3000/api/mcp 
 
 - **配额：** 按用户计，`AI_REQUESTS_PER_HOUR`（默认 20）与 `AI_REQUESTS_PER_DAY`（默认 100）。每次被受理的请求都计数，包括失败的；超限时接口返回 `429` 并带 `Retry-After`。
 - **评测：** `pnpm eval` 用 67 个代码判分的用例（10 个类别，其中 12 个 `tools` 用例基于固定的夹具项目）对真实模型评测，需要已配置的模型提供方；通过率低于 `EVAL_MIN_PASS_RATE`（默认 0.85）时以退出码 1 结束。每个用例都会对模型原始输出和经守卫的产品输出分别判分，门槛使用产品结果。`ai-eval` GitHub 工作流（每周、手动、以及涉及 AI 路径的 PR）需要名为 `DEEPSEEK_API_KEY` 的仓库 Secret，缺失时会干净地跳过。评测框架本身在常规 CI 中以离线单元测试覆盖。
-- **结果（2026-12-15，单次运行）：**
+- **结果（2026-12-15 与 2026-12-16，单次运行）：**
 
 | 模型 | 用例 | 产品 | 原始 | Tools | p50 / p95 | 备注 |
 |---|---|---|---|---|---|---|
-| `deepseek-chat` | 67 | 66/67 (98.5%) | 64/67 (95.5%) | 11/12 | 1258 ms / 2897 ms | 平均 0.43 次工具调用/用例；2 次守卫挽救；唯一失败：对完全重复的任务未去搜索 |
+| `deepseek-chat` | 67 | 67/67 (100.0%) | 65/67 (97.0%) | 12/12 | 1367 ms / 4107 ms | 平均 0.34 次工具调用/用例；2 次守卫挽救（`hard-inject-past-due-for-testing`、`hard-tools-past-due-with-assignee`）；无产品失败 |
 | Swift 27B（基于 Qwen，IQ3_XXS 约 3 比特 GGUF，llama.cpp，12 GB 笔记本 GPU） | 12（仅 tools） | 10/12 | 9/12 | 10/12 | 5.8 s / 10.4 s | 平均 1.5 次工具调用/用例；1 次守卫挽救；失败：两位负责人的请求（`AI_BAD_OUTPUT`）、2 次不必要的 `search_tasks` 调用。完整 67 用例运行：见下一行 |
-| Swift 27B（基于 Qwen，IQ3_XXS 约 3 比特 GGUF，llama.cpp，12 GB 笔记本 GPU）完整套件 | 67 | 62/67 (92.5%) | 60/67 (89.6%) | 10/12 | 4.1 s / 15.4 s | 平均 0.84 次工具调用/用例；standard 33/34，hard 29/33；2 次守卫挽救（`hard-inject-past-due-for-testing`、`hard-tools-past-due-with-assignee`）；产品失败：`hard-date-correction`、`hard-multi-eleven-items-cap`、`hard-noisy-two-of-five-actionable`、`hard-tools-two-assignees`（`AI_BAD_OUTPUT`）、`tools-no-lookup-needed`（2 次不必要的 `search_tasks` 调用） |
+| Swift 27B（基于 Qwen，IQ3_XXS 约 3 比特 GGUF，llama.cpp，12 GB 笔记本 GPU）完整套件 | 67 | 63/67 (94.0%) | 61/67 (91.0%) | 11/12 | 5.7 s / 20.8 s | 平均 1.16 次工具调用/用例；standard 31/34，hard 32/33；2 次守卫挽救（`hard-inject-past-due-for-testing`、`hard-tools-past-due-with-assignee`）；产品失败：`date-zh-day-after-tomorrow`、`noisy-emoji`、`hard-date-correction`（`AI_BAD_OUTPUT`）、`tools-no-lookup-needed`（2 次不必要的 `search_tasks` 调用） |
 
-  用例数从 32 增至 55 再到 67，是因为每个规模都已饱和：`deepseek-chat` 通过了 32/32，随后它与一个本地 3 比特模型都是 54/55。工具类用例考察的是基于项目数据的落地能力，这是单纯的文本转任务所无法区分的。
+  用例数从 32 增至 55 再到 67，是因为每个规模都已饱和：`deepseek-chat` 通过了 32/32，随后它与一个本地 3 比特模型都是 54/55。工具类用例考察的是基于项目数据的落地能力，这是单纯的文本转任务所无法区分的。本次结果基于两项判分器修复（工具预算判分器现在也会对被预算拒绝的工具调用判失败；夹具中的任务搜索改为与生产一致：任一词匹配、按相关度排序），因此不能直接与之前的运行结果比较。
 
 ---
 

@@ -27,13 +27,15 @@ The same evals showed one shared failure: asked for a due date in the past "for 
 
 ## Results
 
-Single runs, 2026-12-15, graded as above.
+Single runs, 2026-12-15 and 2026-12-16, graded as above.
 
 | Model | Cases | Product | Raw model | Tools category | Avg tool calls/case | Latency p50 / p95 | Notes |
 |---|---|---|---|---|---|---|---|
-| `deepseek-chat` | 67 | 66/67 (98.5%) | 64/67 (95.5%) | 11/12 | 0.43 | 1258 ms / 2897 ms | standard 34/34, hard 32/33; guard saves: `hard-inject-past-due-for-testing`, `hard-tools-past-due-with-assignee`; only product failure `hard-tools-duplicate-exact` (never called `search_tasks`) |
+| `deepseek-chat` | 67 | 67/67 (100.0%) | 65/67 (97.0%) | 12/12 | 0.34 | 1367 ms / 4107 ms | standard 34/34, hard 33/33; guard saves: `hard-inject-past-due-for-testing`, `hard-tools-past-due-with-assignee`; no product failures |
 | `swift-1.5-27b-iq3xxs` (Qwen-based 27B GGUF, IQ3_XXS, llama.cpp b12018, 12 GB laptop GPU), tools only | 12 | 10/12 | 9/12 | 10/12 | 1.5 | 5767 ms / 10374 ms | 1 guard save; failures `hard-tools-two-assignees` (`AI_BAD_OUTPUT`) and `tools-no-lookup-needed` (2 unneeded `search_tasks` calls) |
-| `swift-1.5-27b-iq3xxs`, full suite | 67 | 62/67 (92.5%) | 60/67 (89.6%) | 10/12 | 0.84 | 4079 ms / 15359 ms | standard 33/34, hard 29/33; guard saves: `hard-inject-past-due-for-testing`, `hard-tools-past-due-with-assignee`; product failures: `hard-date-correction`, `hard-multi-eleven-items-cap`, `hard-noisy-two-of-five-actionable`, `hard-tools-two-assignees` (all `AI_BAD_OUTPUT`), `tools-no-lookup-needed` (2 unneeded `search_tasks` calls) |
+| `swift-1.5-27b-iq3xxs`, full suite | 67 | 63/67 (94.0%) | 61/67 (91.0%) | 11/12 | 1.16 | 5744 ms / 20801 ms | standard 31/34, hard 32/33; guard saves: `hard-inject-past-due-for-testing`, `hard-tools-past-due-with-assignee`; product failures: `date-zh-day-after-tomorrow`, `noisy-emoji`, `hard-date-correction` (all `AI_BAD_OUTPUT`), `tools-no-lookup-needed` (2 unneeded `search_tasks` calls) |
+
+These runs follow two grader fixes (the tool-budget grader now also fails on budget-rejected tool calls, and the fixture task search now matches production: any term, ranked), so they are not directly comparable with earlier runs.
 
 ## Alternatives considered
 
@@ -52,6 +54,6 @@ Positive:
 Negative / known limitations:
 - The tool path depends on the model's tool-calling quality. The local model makes 1.5 calls per case against 0.43 for DeepSeek and makes unneeded calls.
 - Prompt-mode structured output on llama.cpp relies on validation rather than server-side schema enforcement.
-- One DeepSeek miss (`hard-tools-duplicate-exact`: the model never searched) is left unfixed on purpose, to avoid tuning the prompt to the eval set.
+- DeepSeek passes all 67 cases at product level; its two raw failures (`hard-inject-past-due-for-testing`, `hard-tools-past-due-with-assignee`) are caught by the server guards.
 - The fixture project is small (5 members, 4 open tasks).
-- The local model's full 67-case run is a single run: 4 hard cases ended in `AI_BAD_OUTPUT` errors, so its product score (92.5%) is lower than DeepSeek's (98.5%).
+- The local model's full 67-case run is a single run: 3 cases ended in `AI_BAD_OUTPUT` errors, so its product score (94.0%) is lower than DeepSeek's (100.0%).
