@@ -232,6 +232,8 @@ export async function generateDraftTasks(input: DraftCallInput): Promise<{
   usage: DraftUsage;
   latencyMs: number;
   trajectory: ToolTrajectoryEntry[];
+  /** Tool calls the budget refused; they are not in `trajectory`. */
+  rejectedToolCalls: number;
 }> {
   const startedAt = Date.now();
   const timeoutSignal = AbortSignal.timeout(aiTimeoutMs());
@@ -243,6 +245,7 @@ export async function generateDraftTasks(input: DraftCallInput): Promise<{
       usage: { inputTokens: result.totalUsage.inputTokens, outputTokens: result.totalUsage.outputTokens },
       latencyMs: Date.now() - startedAt,
       trajectory: toolRun?.trajectory ?? [],
+      rejectedToolCalls: toolRun?.rejectedCount() ?? 0,
     };
   } catch (error) {
     throw toAiError(error, { clientSignal: input.abortSignal, timeoutSignal });

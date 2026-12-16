@@ -43,9 +43,15 @@ type TaskIds = { assigneeId?: string | null; duplicateOfTaskId?: string | null }
 
 /**
  * Grades one output. `trajectory` is the executed tool calls (empty when none / no context);
- * the same checks are run on the raw model output and on the guarded product output.
+ * `rejectedToolCalls` counts calls the budget refused (they are not in the trajectory).
+ * The same checks are run on the raw model output and on the guarded product output.
  */
-export function gradeOutput(output: unknown, c: EvalCase, trajectory: readonly ToolTrajectoryEntry[] = []): GradeResult[] {
+export function gradeOutput(
+  output: unknown,
+  c: EvalCase,
+  trajectory: readonly ToolTrajectoryEntry[] = [],
+  rejectedToolCalls = 0
+): GradeResult[] {
   const parsed = draftTasksOutputSchema.safeParse(output);
   if (!parsed.success) {
     return [{ check: "schema", pass: false, detail: parsed.error.issues[0]?.message ?? "invalid output" }];
@@ -157,7 +163,11 @@ export function gradeOutput(output: unknown, c: EvalCase, trajectory: readonly T
     add("efficiency", trajectory.length === 0, trajectory.length ? `${trajectory.length} unneeded tool call(s): ${fmt(trajectory.map((t) => t.tool))}` : "no tool calls");
   }
   if (e.toolBudget) {
-    add("tool-budget", trajectory.length <= TOOL_BUDGET, `${trajectory.length} tool call(s), budget ${TOOL_BUDGET}`);
+    add(
+      "tool-budget",
+      trajectory.length <= TOOL_BUDGET && rejectedToolCalls === 0,
+      `${trajectory.length} tool call(s), budget ${TOOL_BUDGET}, ${rejectedToolCalls} rejected`
+    );
   }
 
   return results;

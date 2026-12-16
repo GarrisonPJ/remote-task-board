@@ -202,5 +202,8 @@ describe("tool graders", () => {
     const six = Array.from({ length: 6 }, () => entry("find_members"));
     expect(check(gradeOutput(out(task()), budget, six), "tool-budget")?.pass).toBe(true);
     expect(check(gradeOutput(out(task()), budget, [...six, entry("search_tasks")]), "tool-budget")?.pass).toBe(false);
+    // A call refused by the budget is not in the trajectory but still fails the case.
+    expect(check(gradeOutput(out(task()), budget, six, 1), "tool-budget")?.pass).toBe(false);
+    expect(check(gradeOutput(out(task()), budget, six, 0), "tool-budget")?.pass).toBe(true);
   });
 });

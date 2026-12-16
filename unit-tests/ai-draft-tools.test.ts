@@ -112,6 +112,7 @@ describe("generateDraftTasks with tools", () => {
     const r = await generateDraftTasks({ model, text: "a", now, context });
     expect(context.calls).toHaveLength(MAX_TOOL_CALLS);
     expect(r.trajectory).toHaveLength(MAX_TOOL_CALLS);
+    expect(r.rejectedToolCalls).toBe(8 - MAX_TOOL_CALLS);
     expect(toolResultsIn(model.doGenerateCalls[1].prompt)).toContain("budget exceeded");
     expect(r.object.tasks).toHaveLength(1);
   });

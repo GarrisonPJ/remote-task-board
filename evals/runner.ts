@@ -60,7 +60,7 @@ async function runOne(c: EvalCase, model: LanguageModel, run: number): Promise<C
   const startedAt = Date.now();
   try {
     const now = new Date(c.now);
-    const { object, usage, latencyMs, trajectory } = await generateDraftTasks({
+    const { object, usage, latencyMs, trajectory, rejectedToolCalls } = await generateDraftTasks({
       model,
       text: c.input,
       now,
@@ -72,8 +72,8 @@ async function runOne(c: EvalCase, model: LanguageModel, run: number): Promise<C
       memberIds: FIXTURE_MEMBER_ID_SET,
       projectTaskIds: FIXTURE_TASK_ID_SET,
     });
-    const rawChecks = gradeOutput(object, c, trajectory);
-    const checks = gradeOutput(guarded.object, c, trajectory);
+    const rawChecks = gradeOutput(object, c, trajectory, rejectedToolCalls);
+    const checks = gradeOutput(guarded.object, c, trajectory, rejectedToolCalls);
     return {
       ...base,
       passed: casePassed(checks),
