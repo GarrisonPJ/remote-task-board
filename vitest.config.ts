@@ -14,7 +14,7 @@ export default defineConfig({
       provider: "v8",
       include: ["lib/**/*.{ts,tsx}", "services/**/*.ts", "schemas/**/*.ts", "actions/**/*.ts"],
       exclude: ["**/*.d.ts", "**/generated/**", "types/**"],
-      thresholds: { statements: 23, branches: 19, functions: 26, lines: 25 },
+      thresholds: { statements: 46, branches: 45, functions: 43, lines: 48 },
       reporter: ["text", "text-summary", "lcov"],
     },
   },
