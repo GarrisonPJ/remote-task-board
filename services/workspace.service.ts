@@ -207,6 +207,22 @@ export async function listMembers(
 }
 
 // ============================================================
+// Owner-changing operations (serialised per workspace)
+// ============================================================
+
+type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
+/**
+ * Takes a transaction-scoped advisory lock on the workspace so that every operation that can
+ * reduce its OWNER count runs one at a time. Without it, two owners demoting/removing each
+ * other under READ COMMITTED both read ownerCount=2 and leave the workspace with no owner.
+ * Must be the first statement of the transaction; the lock is released on commit/rollback.
+ */
+async function lockWorkspaceOwners(tx: Tx, workspaceId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`workspace-owners:${workspaceId}`}))`;
+}
+
+// ============================================================
 // removeMember (OWNER only)
 // ============================================================
 
@@ -215,31 +231,36 @@ export async function removeMember(
   memberId: string,
   actorId: string
 ): Promise<void> {
-  const operator = await prisma.workspaceMember.findUnique({
-    where: { workspaceId_userId: { workspaceId, userId: actorId } },
+  await prisma.$transaction(async (tx) => {
+    await lockWorkspaceOwners(tx, workspaceId);
+
+    const operator = await tx.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId: actorId } },
+    });
+    if (!operator) throw new NotFoundError("Workspace");
+    if (!canManageWorkspace(operator.role)) throw new ForbiddenError();
+
+    const target = await tx.workspaceMember.findUnique({
+      where: { id: memberId },
+    });
+    if (!target || target.workspaceId !== workspaceId) throw new NotFoundError("Member");
+
+    // Prevent removing the last OWNER of a workspace.
+    if (target.role === "OWNER") {
+      const ownerCount = await tx.workspaceMember.count({
+        where: { workspaceId, role: "OWNER" },
+      });
+      if (ownerCount <= 1) {
+        throw new AppError(
+          "LAST_OWNER",
+          "Cannot remove the last owner of a workspace.",
+          400
+        );
+      }
+    }
+
+    await tx.workspaceMember.delete({ where: { id: memberId } });
   });
-  if (!operator) throw new NotFoundError("Workspace");
-  if (!canManageWorkspace(operator.role)) throw new ForbiddenError();
-
-  // Prevent removing the last OWNER of a workspace.
-  const ownerCount = await prisma.workspaceMember.count({
-    where: { workspaceId, role: "OWNER" },
-  });
-
-  const target = await prisma.workspaceMember.findUnique({
-    where: { id: memberId },
-  });
-  if (!target || target.workspaceId !== workspaceId) throw new NotFoundError("Member");
-
-  if (target.role === "OWNER" && ownerCount <= 1) {
-    throw new AppError(
-      "LAST_OWNER",
-      "Cannot remove the last owner of a workspace.",
-      400
-    );
-  }
-
-  await prisma.workspaceMember.delete({ where: { id: memberId } });
 }
 
 // ============================================================
@@ -252,33 +273,37 @@ export async function updateMemberRole(
   newRole: "OWNER" | "MEMBER" | "VIEWER",
   actorId: string
 ): Promise<void> {
-  const operator = await prisma.workspaceMember.findUnique({
-    where: { workspaceId_userId: { workspaceId, userId: actorId } },
-  });
-  if (!operator) throw new NotFoundError("Workspace");
-  if (!canManageWorkspace(operator.role)) throw new ForbiddenError();
+  await prisma.$transaction(async (tx) => {
+    await lockWorkspaceOwners(tx, workspaceId);
 
-  const target = await prisma.workspaceMember.findUnique({
-    where: { id: memberId },
-  });
-  if (!target || target.workspaceId !== workspaceId) throw new NotFoundError("Member");
-
-  if (target.role === "OWNER" && newRole !== "OWNER") {
-    const ownerCount = await prisma.workspaceMember.count({
-      where: { workspaceId, role: "OWNER" },
+    const operator = await tx.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId: actorId } },
     });
-    if (ownerCount <= 1) {
-      throw new AppError(
-        "LAST_OWNER",
-        "Cannot demote the last owner of a workspace.",
-        400
-      );
-    }
-  }
+    if (!operator) throw new NotFoundError("Workspace");
+    if (!canManageWorkspace(operator.role)) throw new ForbiddenError();
 
-  await prisma.workspaceMember.update({
-    where: { id: memberId },
-    data: { role: newRole },
+    const target = await tx.workspaceMember.findUnique({
+      where: { id: memberId },
+    });
+    if (!target || target.workspaceId !== workspaceId) throw new NotFoundError("Member");
+
+    if (target.role === "OWNER" && newRole !== "OWNER") {
+      const ownerCount = await tx.workspaceMember.count({
+        where: { workspaceId, role: "OWNER" },
+      });
+      if (ownerCount <= 1) {
+        throw new AppError(
+          "LAST_OWNER",
+          "Cannot demote the last owner of a workspace.",
+          400
+        );
+      }
+    }
+
+    await tx.workspaceMember.update({
+      where: { id: memberId },
+      data: { role: newRole },
+    });
   });
 }
 
