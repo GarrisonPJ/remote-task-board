@@ -44,6 +44,22 @@ describe("updateTaskStatus race", () => {
     });
   });
 
+  it("throws NotFoundError when the task was deleted meanwhile", async () => {
+    prismaMock.task.findUnique
+      .mockResolvedValueOnce(taskRow("TODO"))
+      .mockResolvedValueOnce(null);
+    prismaMock.$transaction.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError("not found", {
+        code: "P2025",
+        clientVersion: "test",
+      })
+    );
+
+    await expect(
+      updateTaskStatus("t1", { status: "IN_PROGRESS" }, "u1")
+    ).rejects.toMatchObject({ code: "NOT_FOUND", statusCode: 404 });
+  });
+
   it("rethrows unrelated errors unchanged", async () => {
     prismaMock.task.findUnique.mockResolvedValue(taskRow("TODO"));
     const boom = new Error("db down");

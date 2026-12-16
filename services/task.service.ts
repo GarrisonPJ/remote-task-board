@@ -413,11 +413,16 @@ export async function updateTaskStatus(
 
         return toTaskDTO(updatedTask);
       } catch (error) {
-        // The conditional update matched no row: status changed after we read it.
+        // The conditional update matched no row: the task was deleted or its status changed.
         if (
           error instanceof Prisma.PrismaClientKnownRequestError &&
           error.code === "P2025"
         ) {
+          const stillExists = await prisma.task.findUnique({
+            where: { id: taskId },
+            select: { id: true },
+          });
+          if (!stillExists) throw new NotFoundError("Task");
           throw new ConflictError(
             "Task status was changed by someone else. Refresh and try again."
           );
@@ -537,19 +542,24 @@ export async function updateTask(
         ) {
           changes.assigneeId = input.assigneeId;
         }
+        if (
+          input.dueDate !== undefined &&
+          updated.dueDate?.getTime() !== ctx.task.dueDate?.getTime()
+        ) {
+          changes.dueDate = input.dueDate;
+        }
 
-        await tx.activityLog.create({
-          data: {
-            taskId,
-            projectId: ctx.task.projectId,
-            actorId,
-            action: "UPDATED",
-            details:
-              Object.keys(changes).length > 0
-                ? JSON.stringify(changes)
-                : null,
-          },
-        });
+        if (Object.keys(changes).length > 0) {
+          await tx.activityLog.create({
+            data: {
+              taskId,
+              projectId: ctx.task.projectId,
+              actorId,
+              action: "UPDATED",
+              details: JSON.stringify(changes),
+            },
+          });
+        }
 
         return toTaskDTO(updated);
       });
