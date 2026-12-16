@@ -58,6 +58,7 @@ export function CreateWorkspaceDialog({ variant = "sidebar" }: { variant?: "side
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <Input
+            aria-label="Workspace name"
             placeholder="Workspace name"
             value={name}
             onChange={(e) => setName(e.target.value)}

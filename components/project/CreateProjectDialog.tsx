@@ -58,12 +58,14 @@ export function CreateProjectDialog({ workspaceId }: Props) {
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <Input
+            aria-label="Project name"
             placeholder="Project name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
           />
           <Input
+            aria-label="Description"
             placeholder="Description (optional)"
             value={description}
             onChange={(e) => setDescription(e.target.value)}

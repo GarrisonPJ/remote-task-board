@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import { createTaskAction, updateTaskAction } from "@/actions/task.actions";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,7 @@ import { PRIORITY_LABELS } from "@/lib/constants";
 
 export function TaskForm({ projectId, task, members, onSuccessAction }: TaskFormProps) {
   const isEdit = !!task;
+  const id = useId();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [title, setTitle] = useState(task?.title ?? "");
   const [description, setDescription] = useState(task?.description ?? "");
@@ -83,8 +84,9 @@ export function TaskForm({ projectId, task, members, onSuccessAction }: TaskForm
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
-        <label className="text-sm font-medium">Title *</label>
+        <label htmlFor={`${id}-title`} className="text-sm font-medium">Title *</label>
         <Input
+          id={`${id}-title`}
           required
           placeholder="Enter task title"
           value={title}
@@ -93,8 +95,9 @@ export function TaskForm({ projectId, task, members, onSuccessAction }: TaskForm
       </div>
 
       <div>
-        <label className="text-sm font-medium">Description</label>
+        <label htmlFor={`${id}-description`} className="text-sm font-medium">Description</label>
         <textarea
+          id={`${id}-description`}
           className="flex min-h-[80px] w-full rounded-lg border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 mt-1 dark:bg-input/30 dark:hover:bg-input/50"
           placeholder="Enter description (optional)"
           value={description}
@@ -104,9 +107,9 @@ export function TaskForm({ projectId, task, members, onSuccessAction }: TaskForm
 
       {!isEdit && (
         <div>
-          <label className="text-sm font-medium">Priority</label>
+          <label id={`${id}-priority-label`} className="text-sm font-medium">Priority</label>
           <Select items={PRIORITY_LABELS} value={priority} onValueChange={(v) => setPriority(v as TaskPriority)}>
-            <SelectTrigger className="min-w-[130px]">
+            <SelectTrigger className="min-w-[130px]" aria-labelledby={`${id}-priority-label`}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -121,7 +124,7 @@ export function TaskForm({ projectId, task, members, onSuccessAction }: TaskForm
 
       {members.length > 0 && (
         <div>
-          <label className="text-sm font-medium">Assignee</label>
+          <label id={`${id}-assignee-label`} className="text-sm font-medium">Assignee</label>
           <Select
             items={{
               [UNASSIGNED_VALUE]: "Unassigned",
@@ -130,7 +133,7 @@ export function TaskForm({ projectId, task, members, onSuccessAction }: TaskForm
             value={assigneeId || UNASSIGNED_VALUE}
             onValueChange={(v) => setAssigneeId(v === UNASSIGNED_VALUE ? "" : v ?? "")}
           >
-            <SelectTrigger className="min-w-[140px]">
+            <SelectTrigger className="min-w-[140px]" aria-labelledby={`${id}-assignee-label`}>
               <SelectValue placeholder="Unassigned" />
             </SelectTrigger>
             <SelectContent>
@@ -144,8 +147,9 @@ export function TaskForm({ projectId, task, members, onSuccessAction }: TaskForm
       )}
 
       <div>
-        <label className="text-sm font-medium">Due Date</label>
+        <label htmlFor={`${id}-due-date`} className="text-sm font-medium">Due Date</label>
         <Input
+          id={`${id}-due-date`}
           type="date"
           value={dueDate}
           onChange={(e) => setDueDate(e.target.value)}

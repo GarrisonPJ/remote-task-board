@@ -104,6 +104,7 @@ export function MemberList({ workspaceId, currentUserRole, members }: Props) {
         <form onSubmit={handleAddMember} className="flex flex-wrap items-end gap-2">
           <div className="flex-1 min-w-[200px]">
             <Input
+              aria-label="Member email address"
               placeholder="Email address"
               type="email"
               value={email}
@@ -117,7 +118,7 @@ export function MemberList({ workspaceId, currentUserRole, members }: Props) {
             value={role}
             onValueChange={(v) => v && setRole(v as WorkspaceRole)}
           >
-            <SelectTrigger className="w-[130px] h-9">
+            <SelectTrigger className="w-[130px] h-9" aria-label="Role for new member">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -154,7 +155,7 @@ export function MemberList({ workspaceId, currentUserRole, members }: Props) {
                     onValueChange={(v) => handleUpdateRole(m.id, v as WorkspaceRole)}
                     disabled={pendingIds.has(m.id)}
                   >
-                    <SelectTrigger className="h-8 w-[110px] text-xs">
+                    <SelectTrigger className="h-8 w-[110px] text-xs" aria-label={`Role for ${m.user.name}`}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

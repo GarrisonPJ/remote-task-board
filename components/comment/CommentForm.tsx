@@ -39,6 +39,7 @@ export function CommentForm({ taskId }: Props) {
   return (
     <form onSubmit={handleSubmit} className="flex gap-2">
       <Input
+        aria-label="Comment"
         placeholder="Write a comment..."
         value={content}
         onChange={(e) => setContent(e.target.value)}

@@ -64,6 +64,7 @@ export function TaskFilters() {
   return (
     <div className="flex flex-col sm:flex-row flex-wrap gap-3">
       <Input
+        aria-label="Search tasks"
         placeholder="Search tasks..."
         value={query}
         onChange={(e) => setQuery(e.target.value)}
@@ -71,7 +72,7 @@ export function TaskFilters() {
       />
 
       <Select items={{ ALL: "All Statuses", ...STATUS_LABELS }} value={currentStatus} onValueChange={(v) => updateFilter("status", v ?? "")}>
-        <SelectTrigger className="w-full sm:w-[150px] min-h-[44px] sm:min-h-0">
+        <SelectTrigger className="w-full sm:w-[150px] min-h-[44px] sm:min-h-0" aria-label="Filter by status">
           <SelectValue placeholder="All Statuses" />
         </SelectTrigger>
         <SelectContent>
@@ -85,7 +86,7 @@ export function TaskFilters() {
       </Select>
 
       <Select items={{ ALL: "All Priorities", ...PRIORITY_LABELS }} value={currentPriority} onValueChange={(v) => v && updateFilter("priority", v)}>
-        <SelectTrigger className="w-full sm:w-[150px] min-h-[44px] sm:min-h-0">
+        <SelectTrigger className="w-full sm:w-[150px] min-h-[44px] sm:min-h-0" aria-label="Filter by priority">
           <SelectValue placeholder="All Priorities" />
         </SelectTrigger>
         <SelectContent>
