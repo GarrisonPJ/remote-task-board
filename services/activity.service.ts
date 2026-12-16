@@ -2,27 +2,36 @@ import { prisma } from "@/lib/prisma";
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
 import type { ActivityFeedItem } from "@/types/domain";
 
+import type { Prisma } from "@prisma/client";
+
+const UNKNOWN_TASK_TITLE = "Unknown task";
+
+/** deleteTask stores the title of the deleted task as `{"title": "..."}` in `details`. */
+function deletedTaskTitle(details: string | null): string | null {
+  if (!details) return null;
+  try {
+    const parsed: unknown = JSON.parse(details);
+    if (parsed && typeof parsed === "object" && "title" in parsed && typeof parsed.title === "string") {
+      return parsed.title;
+    }
+  } catch {
+    // not JSON: fall through to the generic fallback
+  }
+  return null;
+}
+
 /**
- * Recent activity across every workspace where the actor is an OWNER
- * (the feed is admin-visible), newest first, capped at 50 entries.
+ * Shared query + mapping. Filters through ActivityLog.project (not .task) so rows of deleted
+ * tasks (taskId SetNull) stay visible; they disappear only when their project is deleted.
  */
-export async function listRecentActivity(
-  actorId: string
+async function queryActivity(
+  where: Prisma.ActivityLogWhereInput,
+  take: number
 ): Promise<ActivityFeedItem[]> {
   const logs = await prisma.activityLog.findMany({
-    where: {
-      task: {
-        project: {
-          workspace: {
-            members: {
-              some: { userId: actorId, role: "OWNER" },
-            },
-          },
-        },
-      },
-    },
+    where,
     orderBy: { createdAt: "desc" },
-    take: 50,
+    take,
     include: {
       actor: { select: { id: true, name: true, email: true } },
       task: { select: { id: true, title: true } },
@@ -32,7 +41,10 @@ export async function listRecentActivity(
   return logs.map((log) => ({
     id: log.id,
     taskId: log.taskId,
-    taskTitle: log.task?.title ?? "Unknown task",
+    taskTitle:
+      log.task?.title ??
+      (log.action === "DELETED" ? deletedTaskTitle(log.details) : null) ??
+      UNKNOWN_TASK_TITLE,
     actor: log.actor,
     action: log.action,
     fromStatus: log.fromStatus,
@@ -40,6 +52,27 @@ export async function listRecentActivity(
     details: log.details,
     createdAt: log.createdAt.toISOString(),
   }));
+}
+
+/**
+ * Recent activity across every workspace where the actor is an OWNER
+ * (the feed is admin-visible), newest first, capped at 50 entries.
+ */
+export async function listRecentActivity(
+  actorId: string
+): Promise<ActivityFeedItem[]> {
+  return queryActivity(
+    {
+      project: {
+        workspace: {
+          members: {
+            some: { userId: actorId, role: "OWNER" },
+          },
+        },
+      },
+    },
+    50
+  );
 }
 
 /**
@@ -58,25 +91,8 @@ export async function listWorkspaceActivity(
   if (!member) throw new NotFoundError("Workspace");
   if (member.role !== "OWNER") throw new ForbiddenError();
 
-  const logs = await prisma.activityLog.findMany({
-    where: { task: { project: { workspaceId } } },
-    orderBy: { createdAt: "desc" },
-    take: Math.min(Math.max(Math.trunc(limit), 1), 50),
-    include: {
-      actor: { select: { id: true, name: true, email: true } },
-      task: { select: { id: true, title: true } },
-    },
-  });
-
-  return logs.map((log) => ({
-    id: log.id,
-    taskId: log.taskId,
-    taskTitle: log.task?.title ?? "Unknown task",
-    actor: log.actor,
-    action: log.action,
-    fromStatus: log.fromStatus,
-    toStatus: log.toStatus,
-    details: log.details,
-    createdAt: log.createdAt.toISOString(),
-  }));
+  return queryActivity(
+    { project: { workspaceId } },
+    Math.min(Math.max(Math.trunc(limit), 1), 50)
+  );
 }

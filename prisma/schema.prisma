@@ -119,6 +119,7 @@ model ActivityLog {
 
   @@index([taskId, createdAt])
   @@index([actorId, createdAt])
+  @@index([projectId, createdAt])
 }
 
 model Comment {

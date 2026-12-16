@@ -185,8 +185,9 @@ describe("RBAC by role (ADR 0002)", () => {
       const log = await prisma.activityLog.findFirstOrThrow({ where: { projectId: w.project.id, action: "DELETED" } });
       expect(log.taskId).toBeNull();
       expect(JSON.parse(log.details!)).toEqual({ title: "doomed" });
-      // not visible in the feed, which joins through the task relation
-      expect((await listRecentActivity(w.owner.id)).some((i) => i.action === "DELETED")).toBe(false);
+      // visible in the feed, which filters through the project relation
+      const deleted = (await listRecentActivity(w.owner.id)).find((i) => i.action === "DELETED");
+      expect(deleted?.taskTitle).toBe("doomed");
     });
 
     it("status: OWNER any; MEMBER only when assignee; VIEWER never", async () => {

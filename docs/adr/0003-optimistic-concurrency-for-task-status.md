@@ -14,7 +14,7 @@ Task status follows a state machine (`VALID_TRANSITIONS` in `lib/constants.ts`) 
 Commit `5e0c78b` made two changes.
 
 1. **Conditional update.** The write is `task.update({ where: { id: taskId, status: ctx.task.status }, ... })`, i.e. it only succeeds if the status is still the one that was read and validated. It runs in a single `prisma.$transaction([...])` together with the `activityLog.create` that records `fromStatus` and `toStatus`, so the status change and its audit row commit or roll back together. If the conditional update matches no row, Prisma throws and the transaction is aborted, so no log row is written for a change that did not happen.
-2. **Logs outlive tasks.** `ActivityLog.taskId` became nullable with `onDelete: SetNull`, and a nullable `projectId` was added with `onDelete: Cascade` (migration `prisma/migrations/20260531120000_fix_ghost_bug`). `deleteTask` writes a `DELETED` log with `taskId: null` and the title in `details`, then deletes the task. Logs now disappear only when their project is deleted.
+2. **Logs outlive tasks.** `ActivityLog.taskId` became nullable with `onDelete: SetNull`, and a nullable `projectId` was added with `onDelete: Cascade` (migration `prisma/migrations/20260531120000_fix_ghost_bug`). `deleteTask` writes a `DELETED` log with `taskId: null` and the title in `details`, then deletes the task. Logs now disappear only when their project is deleted. The activity feeds (`services/activity.service.ts`) filter through `ActivityLog.project` rather than `task`, so every event of a deleted task (including its earlier `CREATED`, `STATUS_CHANGED` and `UPDATED` rows, whose `taskId` became null) stays visible; migration `20261216090000_activity_log_project_backfill` backfilled `projectId` on older rows.
 
 **Contract:** a lost race is reported to the client as HTTP 409 Conflict (`CONFLICT`, "Task status was changed by someone else. Refresh and try again."), so the client can refetch and retry. The 409 is rendered identically by REST (`fail()`) and Server Actions (`runAction`), both via `mapError` (0006). `updateTaskStatus` catches the Prisma `P2025` (record not found) raised by the conditional update and throws a `ConflictError` (`lib/errors.ts`); `mapError` in `lib/error-mapping.ts` renders it as 409. A generic `P2025` from anywhere else maps to 404.
 
@@ -35,6 +35,6 @@ Positive:
 Negative / known limitations:
 - Clients must handle 409 on status changes by refetching; the conflict is detected only for status, and the user sees an error rather than an automatic retry.
 - The protection covers only status changes; `updateTask` (title, description, assignee, priority) is last-write-wins.
-- The logs written for `DELETED` have `taskId` null, so consumers that join through the task relation (such as `listRecentActivity` in `services/activity.service.ts`) do not return them.
-- Orphaned logs keep a `projectId` only; the `details` JSON carries the task title.
+- Logs of a deleted task have `taskId` null and keep a `projectId` only, so consumers must filter by `projectId`, not through the task relation. The feeds show the title from `details` for `DELETED` rows; other orphaned rows show "Unknown task".
+- Legacy rows with neither `taskId` nor `projectId` cannot be attributed to a workspace and never appear in a feed.
 - Authorization uses the pre-write read, so a role or assignee change in the same window is not re-checked.
