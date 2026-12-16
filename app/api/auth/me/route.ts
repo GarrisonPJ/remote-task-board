@@ -3,7 +3,7 @@
  *
  * Returns the currently authenticated user.
  * requireUser() validates the session cookie and returns the user or throws 401.
- * The complete flow is: read session_id cookie → query Session table → check expiry → return User.
+ * The complete flow is: read session_id cookie → hash it → query Session table → check expiry → return User.
  */
 
 import { ok, fail } from "@/lib/api-response";

@@ -23,14 +23,14 @@ export async function POST(req: NextRequest) {
   try {
     const body = await readJson(req);
     const input = loginSchema.parse(body);
-    const { user, sessionId } = await login(input, getClientIp(req.headers));
+    const { user, sessionToken } = await login(input, getClientIp(req.headers));
 
     const response = NextResponse.json(
       { success: true, data: user },
       { status: 200 }
     );
 
-    response.cookies.set("session_id", sessionId, SESSION_COOKIE_OPTIONS);
+    response.cookies.set("session_id", sessionToken, SESSION_COOKIE_OPTIONS);
 
     return response;
   } catch (error) {

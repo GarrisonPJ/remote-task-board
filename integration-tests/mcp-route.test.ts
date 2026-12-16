@@ -50,7 +50,7 @@ describe("POST /api/mcp", () => {
 
   it("401 with only a valid session cookie", async () => {
     const s = await createSession(w.owner.id, new Date(Date.now() + 3_600_000));
-    expect401(await POST(rpc(initialize, { cookie: `session=${s.id}; sessionId=${s.id}; session_id=${s.id}` })));
+    expect401(await POST(rpc(initialize, { cookie: `session=${s.token}; sessionId=${s.token}; session_id=${s.token}` })));
   });
 
   it("401 for malformed, unknown, revoked and expired tokens", async () => {

@@ -16,13 +16,13 @@ export async function POST(req: NextRequest) {
   try {
     const body = await readJson(req);
     const input = registerSchema.parse(body);
-    const { user, sessionId } = await register(input, getClientIp(req.headers));
+    const { user, sessionToken } = await register(input, getClientIp(req.headers));
 
     const response = NextResponse.json(
       { success: true, data: user },
       { status: 201 }
     );
-    response.cookies.set("session_id", sessionId, SESSION_COOKIE_OPTIONS);
+    response.cookies.set("session_id", sessionToken, SESSION_COOKIE_OPTIONS);
 
     return response;
   } catch (error) {

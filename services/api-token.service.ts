@@ -4,8 +4,9 @@
  * in the return value of createApiToken and is never logged.
  */
 
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
+import { sha256Hex } from "@/lib/hash";
 import { AppError, NotFoundError, UnauthorizedError } from "@/lib/errors";
 import type { CreateApiTokenInput } from "@/schemas/api-token.schema";
 
@@ -29,8 +30,6 @@ export const MAX_ACTIVE_TOKENS = 10;
 const DISPLAY_PREFIX_LENGTH = 12;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LAST_USED_THROTTLE_MS = 60_000;
-
-const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 function statusOf(row: { expiresAt: Date; revokedAt: Date | null }, now: Date): ApiTokenStatus {
   if (row.revokedAt) return "REVOKED";
@@ -100,7 +99,7 @@ export async function createApiToken(
         userId,
         name: input.name,
         access: input.access,
-        tokenHash: hashToken(token),
+        tokenHash: sha256Hex(token),
         prefix: token.slice(0, DISPLAY_PREFIX_LENGTH),
         expiresAt,
         createdAt: now,
@@ -151,7 +150,7 @@ export async function authenticateApiToken(
   if (!token || !token.startsWith(TOKEN_PREFIX)) throw new UnauthorizedError();
 
   const row = await prisma.apiToken.findUnique({
-    where: { tokenHash: hashToken(token) },
+    where: { tokenHash: sha256Hex(token) },
     select: { id: true, userId: true, access: true, expiresAt: true, revokedAt: true, lastUsedAt: true },
   });
   if (!row || row.revokedAt || row.expiresAt.getTime() <= now.getTime()) {

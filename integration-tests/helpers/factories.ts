@@ -1,5 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
+import { sha256Hex } from "@/lib/hash";
 import type { ListTasksQuery } from "@/schemas/task.schema";
 
 export type Role = "OWNER" | "MEMBER" | "VIEWER";
@@ -45,8 +46,11 @@ export async function createTask(
   });
 }
 
+/** Returns the row (id = sha256 of the token) plus the raw `token` to send as the cookie. */
 export async function createSession(userId: string, expiresAt: Date) {
-  return prisma.session.create({ data: { id: randomUUID(), userId, expiresAt } });
+  const token = randomBytes(32).toString("base64url");
+  const row = await prisma.session.create({ data: { id: sha256Hex(token), userId, expiresAt } });
+  return { ...row, token };
 }
 
 /**

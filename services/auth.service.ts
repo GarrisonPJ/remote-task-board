@@ -1,6 +1,8 @@
+import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
+import { sha256Hex } from "@/lib/hash";
 import { RATE_LIMITS } from "@/lib/constants";
 import { hitRateLimit, peekRateLimit } from "@/services/rate-limit.service";
 import type { RegisterInput, LoginInput } from "@/schemas/auth.schema";
@@ -14,8 +16,11 @@ const DUMMY_PASSWORD_HASH = "$2b$12$5EukOoYscQUX.ar//Jm3fuw0IOFiV7jG70yzvPKd2NLj
 
 export interface AuthResult {
   user: UserDTO;
-  sessionId: string;
+  /** Raw cookie value. Only its sha256 is stored (Session.id), see ADR 0001 amendment. */
+  sessionToken: string;
 }
+
+const newSessionToken = () => randomBytes(32).toString("base64url");
 
 export async function register(input: RegisterInput, ip: string): Promise<AuthResult> {
   cleanupExpiredSessions().catch(() => {}); // Naturally throttled by low frequency of registrations
@@ -29,7 +34,7 @@ export async function register(input: RegisterInput, ip: string): Promise<AuthRe
   }
 
   const passwordHash = await bcrypt.hash(input.password, 12);
-  const sessionId = crypto.randomUUID();
+  const sessionToken = newSessionToken();
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
   const user = await prisma.$transaction(async (tx) => {
@@ -48,7 +53,7 @@ export async function register(input: RegisterInput, ip: string): Promise<AuthRe
 
     await tx.session.create({
       data: {
-        id: sessionId,
+        id: sha256Hex(sessionToken),
         userId: createdUser.id,
         expiresAt,
       },
@@ -57,7 +62,7 @@ export async function register(input: RegisterInput, ip: string): Promise<AuthRe
     return createdUser;
   });
 
-  return { user, sessionId };
+  return { user, sessionToken };
 }
 
 export async function login(input: LoginInput, ip: string): Promise<AuthResult> {
@@ -83,12 +88,12 @@ export async function login(input: LoginInput, ip: string): Promise<AuthResult> 
     throw new AppError("INVALID_CREDENTIALS", "Invalid email or password.", 401);
   }
 
-  const sessionId = crypto.randomUUID();
+  const sessionToken = newSessionToken();
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
   await prisma.session.create({
     data: {
-      id: sessionId,
+      id: sha256Hex(sessionToken),
       userId: user.id,
       expiresAt,
     },
@@ -96,16 +101,16 @@ export async function login(input: LoginInput, ip: string): Promise<AuthResult> 
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- omit passwordHash from the DTO
   const { passwordHash: _, ...userDTO } = user;
-  return { user: userDTO, sessionId };
+  return { user: userDTO, sessionToken };
 }
 
-export async function logout(sessionId: string): Promise<void> {
-  await prisma.session.deleteMany({ where: { id: sessionId } });
+export async function logout(sessionToken: string): Promise<void> {
+  await prisma.session.deleteMany({ where: { id: sha256Hex(sessionToken) } });
 }
 
-export async function getCurrentUser(sessionId: string): Promise<UserDTO | null> {
+export async function getCurrentUser(sessionToken: string): Promise<UserDTO | null> {
   const session = await prisma.session.findUnique({
-    where: { id: sessionId },
+    where: { id: sha256Hex(sessionToken) },
     include: {
       user: {
         select: { id: true, name: true, email: true },

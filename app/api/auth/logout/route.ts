@@ -12,8 +12,8 @@ import { SESSION_COOKIE_OPTIONS } from "@/lib/cookie-options";
 
 export async function POST(req: NextRequest) {
   try {
-    const sessionId = req.cookies.get("session_id")?.value;
-    if (sessionId) await logout(sessionId);
+    const sessionToken = req.cookies.get("session_id")?.value;
+    if (sessionToken) await logout(sessionToken);
 
     const response = NextResponse.json(
       { success: true, data: null },

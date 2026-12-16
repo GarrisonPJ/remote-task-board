@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { prisma } from "@/lib/prisma";
+import { sha256Hex } from "@/lib/hash";
 import { createSession, createUser } from "./helpers/factories";
 
 // Each call gets its own IP so these tests never share rate-limit counters.
@@ -36,7 +37,7 @@ describe("expired-session cleanup (ADR 0004)", () => {
 
     await vi.waitFor(async () => expect(await exists(expired.id)).toBe(false));
     expect(await exists(valid.id)).toBe(true);
-    expect(await exists(result.sessionId)).toBe(true);
+    expect(await exists(sha256Hex(result.sessionToken))).toBe(true);
   });
 
   it("register() deletes expired sessions and keeps valid ones", async () => {
@@ -45,14 +46,14 @@ describe("expired-session cleanup (ADR 0004)", () => {
     const expired = await createSession(u.id, past());
     const valid = await createSession(u.id, future());
 
-    const { sessionId } = await auth.register(
+    const { sessionToken } = await auth.register(
       { name: "R", email: `reg-${Date.now()}@example.test`, password: "password123" },
       ip()
     );
 
     await vi.waitFor(async () => expect(await exists(expired.id)).toBe(false));
     expect(await exists(valid.id)).toBe(true);
-    expect(await exists(sessionId)).toBe(true);
+    expect(await exists(sha256Hex(sessionToken))).toBe(true);
   });
 
   it("failed login attempts still trigger cleanup (it runs first)", async () => {
@@ -89,8 +90,8 @@ describe("expired-session cleanup (ADR 0004)", () => {
     const expired = await createSession(u.id, past());
     const valid = await createSession(u.id, future());
 
-    expect(await auth.getCurrentUser(expired.id)).toBeNull();
-    expect(await auth.getCurrentUser(valid.id)).toMatchObject({ id: u.id, email: u.email });
+    expect(await auth.getCurrentUser(expired.token)).toBeNull();
+    expect(await auth.getCurrentUser(valid.token)).toMatchObject({ id: u.id, email: u.email });
     expect(await auth.getCurrentUser("does-not-exist")).toBeNull();
     // Reading never deletes: the expired row is still there.
     expect(await exists(expired.id)).toBe(true);
@@ -101,7 +102,7 @@ describe("expired-session cleanup (ADR 0004)", () => {
     const u = await createUser();
     const a = await createSession(u.id, future());
     const b = await createSession(u.id, future());
-    await auth.logout(a.id);
+    await auth.logout(a.token);
     expect(await exists(a.id)).toBe(false);
     expect(await exists(b.id)).toBe(true);
   });

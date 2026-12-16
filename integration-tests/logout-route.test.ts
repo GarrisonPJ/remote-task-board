@@ -4,10 +4,10 @@ import { prisma } from "@/lib/prisma";
 import { POST } from "@/app/api/auth/logout/route";
 import { createSession, createUser } from "./helpers/factories";
 
-function logoutRequest(sessionId?: string) {
+function logoutRequest(token?: string) {
   return new NextRequest("http://localhost:3000/api/auth/logout", {
     method: "POST",
-    headers: sessionId ? { cookie: `session_id=${sessionId}` } : {},
+    headers: token ? { cookie: `session_id=${token}` } : {},
   });
 }
 
@@ -16,7 +16,7 @@ describe("POST /api/auth/logout", () => {
     const user = await createUser();
     const session = await createSession(user.id, new Date(Date.now() + 3_600_000));
 
-    const res = await POST(logoutRequest(session.id));
+    const res = await POST(logoutRequest(session.token));
 
     expect(res.status).toBe(200);
     expect(res.cookies.get("session_id")?.value).toBe("");
@@ -27,7 +27,7 @@ describe("POST /api/auth/logout", () => {
     const user = await createUser();
     const session = await createSession(user.id, new Date(Date.now() - 3_600_000));
 
-    const res = await POST(logoutRequest(session.id));
+    const res = await POST(logoutRequest(session.token));
 
     expect(res.status).toBe(200);
     expect(res.cookies.get("session_id")?.value).toBe("");
