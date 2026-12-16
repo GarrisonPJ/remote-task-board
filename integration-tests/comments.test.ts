@@ -33,9 +33,10 @@ describe("comments", () => {
 
   it("VIEWER can read comments, newest first, with authors", async () => {
     const t = await createTask(w.project.id, w.owner.id);
-    await comments.createComment(t.id, "first", w.owner.id);
-    await new Promise((r) => setTimeout(r, 5));
-    await comments.createComment(t.id, "second", w.member.id);
+    const first = await comments.createComment(t.id, "first", w.owner.id);
+    const second = await comments.createComment(t.id, "second", w.member.id);
+    await prisma.comment.update({ where: { id: first.id }, data: { createdAt: new Date("2030-01-01T00:00:00Z") } });
+    await prisma.comment.update({ where: { id: second.id }, data: { createdAt: new Date("2030-01-02T00:00:00Z") } });
     const list = await comments.listComments(t.id, w.viewer.id);
     expect(list.map((c) => c.content)).toEqual(["second", "first"]);
     expect(list.map((c) => c.user.id)).toEqual([w.member.id, w.owner.id]);

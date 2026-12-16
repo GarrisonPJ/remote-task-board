@@ -11,8 +11,9 @@ describe("batch task creation", () => {
   beforeEach(async () => {
     w = await createWorld();
   });
+  const DUE = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
   const drafts = [
-    { title: "One", priority: "HIGH" as const, dueDate: "2026-07-01" },
+    { title: "One", priority: "HIGH" as const, dueDate: DUE },
     { title: "Two", description: "d", priority: "MEDIUM" as const },
     { title: "Three", priority: "LOW" as const, dueDate: null },
   ];
@@ -28,7 +29,7 @@ describe("batch task creation", () => {
     const rows = await prisma.task.findMany({ where: { projectId: w.project.id }, orderBy: { createdAt: "asc" } });
     expect(rows).toHaveLength(3);
     expect(rows.every((r) => r.creatorId === user.id && r.status === "TODO")).toBe(true);
-    expect(rows.find((r) => r.title === "One")?.dueDate?.toISOString()).toBe("2026-07-01T00:00:00.000Z");
+    expect(rows.find((r) => r.title === "One")?.dueDate?.toISOString()).toBe(`${DUE}T00:00:00.000Z`);
     const logs = await prisma.activityLog.findMany({ where: { projectId: w.project.id } });
     expect(logs).toHaveLength(3);
     expect(logs.every((l) => l.action === "CREATED" && l.actorId === user.id && l.toStatus === "TODO")).toBe(true);

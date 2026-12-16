@@ -48,9 +48,11 @@ async function readAll(stream: ReadableStream<string>): Promise<string[]> {
   }
 }
 
+// Relative to now so the AI guard never treats it as a past date.
+const DUE = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
 const VALID = JSON.stringify({
   tasks: [
-    { title: "Write report", priority: "HIGH", dueDate: "2026-12-18" },
+    { title: "Write report", priority: "HIGH", dueDate: DUE },
     { title: "Book flights", priority: "MEDIUM", dueDate: null },
   ],
 });
