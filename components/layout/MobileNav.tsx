@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { KeyRound, Layers, LayoutDashboard, Menu, X } from "lucide-react";
 import { CreateWorkspaceDialog } from "@/components/workspace/CreateWorkspaceDialog";
 import { LogoutButton } from "@/components/layout/LogoutButton";
+import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -16,57 +17,31 @@ export function MobileNav({ userName }: Props) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
 
-  useEffect(() => {
-    if (open) {
-      document.body.style.overscrollBehavior = "contain";
-    } else {
-      document.body.style.overscrollBehavior = "";
-    }
-    return () => {
-      document.body.style.overscrollBehavior = "";
-    };
-  }, [open]);
-
   return (
-    <>
+    <Sheet open={open} onOpenChange={setOpen}>
       {/* Hamburger button — visible on mobile only */}
-      <button
-        onClick={() => setOpen(true)}
+      <SheetTrigger
         className="md:hidden p-3 -ml-3 rounded-lg hover:bg-muted transition-all duration-150 active:scale-95"
         aria-label="Open menu"
       >
         <Menu className="h-5 w-5" />
-      </button>
-
-      {/* Overlay — click to close */}
-      {open && (
-        <div
-          className="fixed inset-0 z-40 bg-black/20 md:hidden animate-fade-in"
-          onClick={() => setOpen(false)}
-        />
-      )}
+      </SheetTrigger>
 
       {/* Slide-in sidebar — mobile only */}
-      <aside
-        className={cn(
-          "fixed top-0 left-0 z-50 h-full w-64 bg-sidebar border-r flex flex-col transition-transform duration-200 ease-out md:hidden",
-          open ? "translate-x-0" : "-translate-x-full"
-        )}
-      >
+      <SheetContent className="md:hidden">
         <div className="flex items-center justify-between px-4 h-14 border-b">
           <div className="flex items-center gap-3">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary shadow-xs">
               <Layers className="h-4 w-4 text-primary-foreground" />
             </div>
-            <span className="font-semibold">Remote Task Board</span>
+            <SheetTitle>Remote Task Board</SheetTitle>
           </div>
-          <button
-            onClick={() => setOpen(false)}
+          <SheetClose
             className="p-1.5 rounded-lg hover:bg-sidebar-accent transition-all duration-150 hover:scale-110 active:scale-95"
             aria-label="Close menu"
           >
             <X className="h-4 w-4" />
-          </button>
+          </SheetClose>
         </div>
 
         <nav className="flex-1 space-y-1 p-3">
@@ -110,7 +85,7 @@ export function MobileNav({ userName }: Props) {
           </div>
           <LogoutButton />
         </div>
-      </aside>
-    </>
+      </SheetContent>
+    </Sheet>
   );
 }
