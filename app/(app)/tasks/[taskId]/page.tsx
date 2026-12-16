@@ -109,7 +109,7 @@ export default async function TaskDetailPage({
           {task.dueDate && (
             <div className="space-y-1">
               <span className="text-xs text-muted-foreground">Due Date</span>
-              <p className="font-medium">{new Date(task.dueDate).toLocaleDateString()}</p>
+              <p className="font-medium">{new Date(task.dueDate).toLocaleDateString(undefined, { timeZone: "UTC" })}</p>
             </div>
           )}
           <div className="space-y-1">

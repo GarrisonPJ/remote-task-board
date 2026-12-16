@@ -5,6 +5,7 @@
  * dashboard Server Component and renders them as a timeline.
  */
 
+import Link from "next/link";
 import { formatRelativeTime } from "@/lib/date-utils";
 import { STATUS_LABELS } from "@/lib/constants";
 import type { ActivityFeedItem } from "@/types/domain";
@@ -120,12 +121,12 @@ function TaskLink({ taskId, title }: { taskId: string | null; title: string }) {
   // Logs of deleted tasks keep no task reference.
   if (!taskId) return <span className="font-medium">{title}</span>;
   return (
-    <a
+    <Link
       href={`/tasks/${taskId}`}
       className="font-medium hover:underline"
     >
       {title}
-    </a>
+    </Link>
   );
 }
 

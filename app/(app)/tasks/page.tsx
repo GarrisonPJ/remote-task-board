@@ -39,6 +39,13 @@ function buildPageHref(params: Record<string, string>, page: number): string {
   return qs ? `/tasks?${qs}` : "/tasks";
 }
 
+/** "Clear all filters" target: everything reset except the selected workspace. */
+function clearFiltersHref(params: Record<string, string>): string {
+  return params.workspaceId
+    ? `/tasks?${new URLSearchParams({ workspaceId: params.workspaceId })}`
+    : "/tasks";
+}
+
 async function TaskResults({
   query,
   params,
@@ -50,6 +57,11 @@ async function TaskResults({
 }) {
   const data = await listTasks(query, userId);
 
+  // A stale or hand-edited page number past the end: go to the last page instead.
+  if (data.items.length === 0 && data.meta.total > 0 && query.page > data.meta.totalPages) {
+    redirect(buildPageHref(params, data.meta.totalPages));
+  }
+
   if (data.items.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-center">
@@ -59,7 +71,7 @@ async function TaskResults({
         <p className="text-lg font-medium">No tasks found</p>
         <p className="text-muted-foreground mt-1">
           Try adjusting your filters or{" "}
-          <Link href="/tasks" className="text-primary hover:underline">
+          <Link href={clearFiltersHref(params)} className="text-primary hover:underline">
             clear all filters
           </Link>
           .
@@ -92,7 +104,7 @@ async function TaskResults({
   );
 }
 
-function InvalidFilters() {
+function InvalidFilters({ params }: { params: Record<string, string> }) {
   return (
     <div className="flex flex-col items-center justify-center py-12 text-center">
       <svg className="h-12 w-12 text-destructive/60 mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
@@ -102,7 +114,7 @@ function InvalidFilters() {
       <p className="text-sm text-muted-foreground mt-1 mb-4">
         Some filters in the URL are invalid.
       </p>
-      <Link href="/tasks" className="text-sm text-primary hover:underline">
+      <Link href={clearFiltersHref(params)} className="text-sm text-primary hover:underline">
         Clear all filters
       </Link>
     </div>
@@ -141,7 +153,7 @@ export default async function TasksPage({
           <TaskResults query={parsed.data} params={params} userId={user.id} />
         </Suspense>
       ) : (
-        <InvalidFilters />
+        <InvalidFilters params={params} />
       )}
     </div>
   );

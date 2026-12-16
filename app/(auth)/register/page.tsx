@@ -51,6 +51,7 @@ export default function RegisterPage() {
 
       toast.success("Account created! Welcome.");
       router.push("/dashboard");
+      router.refresh(); // re-evaluate session state in layout
     } catch {
       toast.error("Network error. Please try again.");
     } finally {
