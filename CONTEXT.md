@@ -51,7 +51,7 @@ enforcement, interactive UI, and automated testing.
 | **API token (PAT)** | A personal access token (`rtb_` + 32 random bytes, base64url) owned by a User for non-browser clients. Only its SHA-256 hash and a display prefix are stored; the plaintext is shown once. Access is `READ_ONLY` (default) or `READ_WRITE`, expiry is mandatory (7/30/90/365 days), it can be revoked, and a user has at most 10 active tokens. Accepted only at `/api/mcp`, never on other routes (ADR 0008). _Avoid_: API key, session |
 | **MCP tool** | An operation exposed by the MCP server at `/api/mcp` (`list_workspaces`, `list_projects`, `list_tasks`, `get_task`, `list_recent_activity`; write: `create_task`, `update_task`, `change_task_status`, `add_comment`). Each tool calls the existing services as the token's user, so effective permission = token access ∩ workspace role; write tools are not registered for `READ_ONLY` tokens; there are no delete tools (ADR 0008). |
 | **AI usage / quota** | `AiUsage` rows record each admitted AI request (metadata only, never prompt text). Per-user hourly and daily limits (`AI_REQUESTS_PER_HOUR` 20, `AI_REQUESTS_PER_DAY` 100) are checked after authorization; every admitted attempt counts, including failed ones; over the limit returns `429` with `Retry-After` (ADR 0007). |
-| **Session** | Server-side session record with 7-day expiry. Linked to `User` via `userId`. |
+| **Session** | Server-side session record with 7-day expiry, linked to `User` via `userId`. The `session_id` cookie holds a random token; `Session.id` stores only its SHA-256 hash (0001 amendment). |
 
 ## Example Dialogues
 
@@ -89,7 +89,7 @@ Full records are in [docs/adr/](docs/adr/).
 
 | Decision | Summary | ADR |
 |---|---|---|
-| Custom session auth | bcryptjs + httpOnly cookie + `Session` table. No JWT, no third-party auth. Logout is immediate (row deleted). | [0001](docs/adr/0001-custom-cookie-database-session-auth.md) |
+| Custom session auth | bcryptjs + httpOnly cookie with a random token + `Session` table (sha256 of the token). No JWT, no third-party auth. Logout is immediate (row deleted). | [0001](docs/adr/0001-custom-cookie-database-session-auth.md) |
 | Membership-scoped isolation and RBAC | Tenant isolation via Prisma relation filters (Task -> Project -> Workspace -> WorkspaceMember); non-members get 404. Role rules are pure functions. No RLS. | [0002](docs/adr/0002-membership-scoped-tenant-isolation-and-rbac.md) |
 | Optimistic concurrency for status | Conditional update plus activity log in one `$transaction`; lost race -> 409. Logs survive task deletion. | [0003](docs/adr/0003-optimistic-concurrency-for-task-status.md) |
 | Session cleanup in auth mutations | Expired sessions are deleted on login/register, not on every request. | [0004](docs/adr/0004-expired-session-cleanup-in-auth-mutations.md) |

@@ -38,3 +38,13 @@ Negative / known limitations (not yet addressed):
 - Registration reveals whether an email is taken (`EMAIL_TAKEN`, 409).
 - No session rotation or "log out everywhere" feature exists.
 - No CSRF token beyond `sameSite: "lax"`.
+
+## Amendment (2026-12-16): session tokens hashed at rest
+
+**What changed.** The `session_id` cookie now holds a random token (`crypto.randomBytes(32)`, base64url). `Session.id` stores only `sha256(token)` as hex. Login and register return the raw token for the cookie. `getCurrentUser` and `logout` hash the cookie value and look up by the hash. The cookie name and options are unchanged, and there is no schema change: `Session.id` is still a plain text primary key. The hash helper is `lib/hash.ts`, shared with API tokens (0008).
+
+**Why.** Before, the cookie value and `Session.id` were the same string, so anyone who could read the `Session` table (a leaked backup, SQL injection elsewhere) could use every live session. Now a database read yields only hashes, which cannot be turned back into cookies. This resolves the first "known limitation" above.
+
+**Why sha256 and not bcrypt.** The token is 256 random bits, so it cannot be brute-forced or looked up in a rainbow table, and a slow hash adds nothing. A fast hash also keeps the lookup a single indexed primary-key read on every authenticated request, which bcrypt would not allow because its salted output cannot be queried by value.
+
+**Consequence.** Existing rows hold raw UUIDs, so they no longer match any cookie hash. They expire and are removed by the existing cleanup (0004). Every user logs in once more after the deploy, which is acceptable because the app is not live.

@@ -36,4 +36,4 @@ Negative / known limitations:
 - The client IP comes from `x-forwarded-for` (first entry), then `x-real-ip`, else `"unknown"`. Route handlers have no socket address. On Vercel the platform sets these headers; behind any other setup a client can spoof them to dodge or share limits, and all clients without headers share one bucket.
 - Fixed windows allow a burst of up to twice the limit across a window boundary.
 - Every login and MCP request costs one extra database write.
-- Session ids are still stored as plain values in `Session.id`; whether to hash them is a pending decision (0001).
+- Session tokens are stored only as sha256 hashes in `Session.id` (see the amendment in 0001).
