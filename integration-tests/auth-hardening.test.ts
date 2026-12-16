@@ -10,7 +10,9 @@ import { POST as mcpRoute } from "@/app/api/mcp/route";
 import { register } from "@/services/auth.service";
 import { createApiToken } from "@/services/api-token.service";
 import { hitRateLimit } from "@/services/rate-limit.service";
-import { createUser } from "./helpers/factories";
+import { addWorkspaceMemberSchema } from "@/schemas/workspace.schema";
+import { addMember } from "@/services/workspace.service";
+import { addMembership, createUser, createWorkspace } from "./helpers/factories";
 
 const PASSWORD = "password123";
 const uniqueIp = () => `ip-${randomUUID()}`;
@@ -126,5 +128,28 @@ describe("login timing", () => {
     } finally {
       compare.mockRestore();
     }
+  });
+});
+
+describe("email normalization", () => {
+  it("a mixed-case email registers and logs in as lowercase; addMember finds it with any case", async () => {
+    const lower = uniqueEmail();
+    const mixed = `  ${lower.toUpperCase()} `;
+
+    const registered = await registerRoute(
+      post("/api/auth/register", { name: "Mixed", email: mixed, password: PASSWORD }, uniqueIp())
+    );
+    expect(registered.status).toBe(201);
+    expect((await registered.json()).data.email).toBe(lower);
+    expect((await prisma.user.findUnique({ where: { email: lower } }))?.email).toBe(lower);
+
+    expect((await login(lower.toUpperCase(), PASSWORD, uniqueIp())).status).toBe(200);
+
+    const owner = await createUser();
+    const workspace = await createWorkspace();
+    await addMembership(workspace.id, owner.id, "OWNER");
+    const input = addWorkspaceMemberSchema.parse({ email: ` ${lower.toUpperCase()}`, role: "VIEWER" });
+    await addMember(workspace.id, input, owner.id);
+    expect(await prisma.workspaceMember.count({ where: { workspaceId: workspace.id } })).toBe(2);
   });
 });

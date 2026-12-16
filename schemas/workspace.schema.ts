@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { emailSchema } from "./common.schema";
 
 export const createWorkspaceSchema = z.object({
   name: z.string().min(1).max(80),
@@ -9,7 +10,7 @@ export const updateWorkspaceSchema = z.object({
 });
 
 export const addWorkspaceMemberSchema = z.object({
-  email: z.string().email(),
+  email: emailSchema,
   role: z.enum(["MEMBER", "VIEWER"]).default("MEMBER"),
 });
 
