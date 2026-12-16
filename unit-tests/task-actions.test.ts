@@ -104,6 +104,17 @@ describe("task actions", () => {
     expect(revalidateApp).not.toHaveBeenCalled();
   });
 
+  it("status action forwards expectedStatus to the service as an option", async () => {
+    updateTaskStatus.mockResolvedValue({ id: "t1" });
+    await updateTaskStatusAction("t1", { status: "DONE", expectedStatus: "IN_REVIEW" });
+    expect(updateTaskStatus).toHaveBeenCalledWith(
+      "t1",
+      { status: "DONE" },
+      "user-from-session",
+      { expectedStatus: "IN_REVIEW" }
+    );
+  });
+
   it("priority action only forwards the priority field", async () => {
     updateTask.mockResolvedValue({ id: "t1" });
     await updateTaskPriorityAction("t1", { priority: "HIGH", title: "sneaky" } as never);
@@ -118,7 +129,12 @@ describe("task actions", () => {
       ok: true,
       data: { id: "t1" },
     });
-    expect(updateTaskStatus).toHaveBeenCalledWith("t1", { status: "DONE" }, "user-from-session");
+    expect(updateTaskStatus).toHaveBeenCalledWith(
+      "t1",
+      { status: "DONE" },
+      "user-from-session",
+      { expectedStatus: undefined }
+    );
 
     getTaskById.mockResolvedValue({ task: { projectId: "p9" } });
     // On success the action redirects (server-computed target) instead of returning.

@@ -48,8 +48,12 @@ export const updateTaskSchema = z.object({
   dueDate: dueDateSchema.nullable().optional(),
 });
 
+const taskStatusEnum = z.enum(["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE", "CANCELED"]);
+
 export const updateTaskStatusSchema = z.object({
-  status: z.enum(["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE", "CANCELED"]),
+  status: taskStatusEnum,
+  // Optimistic concurrency (ADR 0003): the status the caller last saw; a mismatch is a 409.
+  expectedStatus: taskStatusEnum.optional(),
 });
 
 export const updateTaskPrioritySchema = updateTaskSchema

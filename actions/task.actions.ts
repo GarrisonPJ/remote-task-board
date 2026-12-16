@@ -72,8 +72,8 @@ export async function updateTaskStatusAction(
   return runAction(async () => {
     const user = await requireUser();
     const id = idSchema.parse(taskId);
-    const parsed = updateTaskStatusSchema.parse(input);
-    const task = await updateTaskStatus(id, parsed, user.id);
+    const { expectedStatus, ...parsed } = updateTaskStatusSchema.parse(input);
+    const task = await updateTaskStatus(id, parsed, user.id, { expectedStatus });
     revalidateApp();
     return task;
   });

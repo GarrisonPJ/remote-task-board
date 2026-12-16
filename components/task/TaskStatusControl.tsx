@@ -31,7 +31,11 @@ export function TaskStatusControl({ taskId, currentStatus, userId, assigneeId, u
   function handleChange(newStatus: TaskStatus) {
     startTransition(async () => {
       setOptimisticStatus(newStatus);
-      const result = await updateTaskStatusAction(taskId, { status: newStatus });
+      const result = await updateTaskStatusAction(taskId, {
+        status: newStatus,
+        // Last server-confirmed status (not the optimistic one): a stale page gets a 409.
+        expectedStatus: currentStatus as TaskStatus,
+      });
       if (!result.ok) {
         // e.g. 409 when someone else changed the status first: show the server's
         // message and re-fetch so the page reflects the real current status.

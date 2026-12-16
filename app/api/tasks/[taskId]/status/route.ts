@@ -26,8 +26,8 @@ export async function PATCH(
     const user = await requireUser();
     const { taskId } = await params;
     const body = await readJson(req);
-    const input = updateTaskStatusSchema.parse(body);
-    const task = await updateTaskStatus(taskId, input, user.id);
+    const { expectedStatus, ...input } = updateTaskStatusSchema.parse(body);
+    const task = await updateTaskStatus(taskId, input, user.id, { expectedStatus });
     return ok(task);
   } catch (error) {
     return fail(error);
