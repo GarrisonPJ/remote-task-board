@@ -6,6 +6,12 @@ import { hitRateLimit, peekRateLimit } from "@/services/rate-limit.service";
 import type { RegisterInput, LoginInput } from "@/schemas/auth.schema";
 import type { UserDTO } from "@/types/domain";
 
+/**
+ * bcrypt hash (cost 12) of a throwaway string. Compared against when the email is unknown so that
+ * both failure paths cost the same. Generated once and pasted in; hashing at import would slow cold starts.
+ */
+const DUMMY_PASSWORD_HASH = "$2b$12$5EukOoYscQUX.ar//Jm3fuw0IOFiV7jG70yzvPKd2NLjl8Ostdp8S";
+
 export interface AuthResult {
   user: UserDTO;
   sessionId: string;
@@ -67,13 +73,12 @@ export async function login(input: LoginInput, ip: string): Promise<AuthResult> 
     select: { id: true, name: true, email: true, passwordHash: true },
   });
 
-  if (!user) {
-    await hitRateLimit(failureKey, failures.limit, failures.windowMs);
-    throw new AppError("INVALID_CREDENTIALS", "Invalid email or password.", 401);
-  }
-
-  const passwordMatch = await bcrypt.compare(input.password, user.passwordHash);
-  if (!passwordMatch) {
+  // Compare even for an unknown email so both failures take equally long.
+  const passwordMatch = await bcrypt.compare(
+    input.password,
+    user?.passwordHash ?? DUMMY_PASSWORD_HASH
+  );
+  if (!user || !passwordMatch) {
     await hitRateLimit(failureKey, failures.limit, failures.windowMs);
     throw new AppError("INVALID_CREDENTIALS", "Invalid email or password.", 401);
   }

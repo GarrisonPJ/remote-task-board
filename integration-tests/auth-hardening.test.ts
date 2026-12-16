@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { randomUUID } from "node:crypto";
+import bcrypt from "bcryptjs";
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { RATE_LIMITS } from "@/lib/constants";
@@ -111,5 +112,19 @@ describe("rate limit cleanup", () => {
     const { cleanupExpiredSessions } = await import("@/services/auth.service");
     await cleanupExpiredSessions();
     expect(await prisma.rateLimit.count({ where: { key } })).toBe(1);
+  });
+});
+
+describe("login timing", () => {
+  it("an unknown email still costs a bcrypt comparison against a cost-12 hash", async () => {
+    const compare = vi.spyOn(bcrypt, "compare");
+    try {
+      const res = await login(uniqueEmail(), PASSWORD, uniqueIp());
+      expect(res.status).toBe(401);
+      expect(compare).toHaveBeenCalledTimes(1);
+      expect(compare.mock.calls[0][1]).toMatch(/^\$2[aby]\$12\$/);
+    } finally {
+      compare.mockRestore();
+    }
   });
 });
