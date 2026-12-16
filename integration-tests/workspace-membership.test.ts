@@ -4,6 +4,8 @@ import { AppError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import * as workspaceService from "@/services/workspace.service";
 import {
   addMembership,
+  createProject,
+  createTask,
   createUser,
   createWorkspace,
   expectRejection,
@@ -126,5 +128,38 @@ describe("last-owner protection under concurrency", () => {
       expect(err).toMatchObject({ code: "LAST_OWNER", statusCode: 400 });
     }
     expect(await ownerCount(workspace.id)).toBe(1);
+  });
+});
+
+describe("removeMember unassigns the removed member's tasks", () => {
+  it("clears the assignee in this workspace only, without activity logs", async () => {
+    const owner = await createUser();
+    const member = await createUser();
+    const bystander = await createUser();
+    const workspace = await createWorkspace();
+    await addMembership(workspace.id, owner.id, "OWNER");
+    const memberRow = await addMembership(workspace.id, member.id, "MEMBER");
+    await addMembership(workspace.id, bystander.id, "MEMBER");
+    const project = await createProject(workspace.id);
+
+    const other = await createWorkspace();
+    await addMembership(other.id, owner.id, "OWNER");
+    await addMembership(other.id, member.id, "MEMBER");
+    const otherProject = await createProject(other.id);
+
+    const mine = await createTask(project.id, owner.id, { assigneeId: member.id });
+    const bystanders = await createTask(project.id, owner.id, { assigneeId: bystander.id });
+    const elsewhere = await createTask(otherProject.id, owner.id, { assigneeId: member.id });
+
+    await workspaceService.removeMember(workspace.id, memberRow.id, owner.id);
+
+    const get = (id: string) => prisma.task.findUniqueOrThrow({ where: { id } });
+    expect((await get(mine.id)).assigneeId).toBeNull();
+    expect((await get(bystanders.id)).assigneeId).toBe(bystander.id);
+    expect((await get(elsewhere.id)).assigneeId).toBe(member.id);
+    expect(await prisma.activityLog.count({ where: { taskId: mine.id } })).toBe(0);
+    expect(
+      await prisma.workspaceMember.count({ where: { workspaceId: workspace.id, userId: member.id } })
+    ).toBe(0);
   });
 });

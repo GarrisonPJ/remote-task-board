@@ -259,6 +259,13 @@ export async function removeMember(
       }
     }
 
+    // Keep the invariant that a task's assignee is a member of its workspace. This is a
+    // system unassignment, so no ActivityLog rows are written. Other workspaces are untouched.
+    await tx.task.updateMany({
+      where: { assigneeId: target.userId, project: { workspaceId } },
+      data: { assigneeId: null },
+    });
+
     await tx.workspaceMember.delete({ where: { id: memberId } });
   });
 }
