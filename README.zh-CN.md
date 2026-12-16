@@ -179,7 +179,7 @@ graph TB
 | UI | **Tailwind CSS v4** + **shadcn/ui** + **@base-ui/react** | CSS 变量设计令牌。完整暗色模式。尊重 `prefers-reduced-motion` |
 | 客户端状态 | 无（不使用客户端缓存库） | 服务端状态在服务端读取；筛选条件在 URL 中；状态/优先级控件使用 `useOptimistic` |
 | 校验 | **Zod v4** | 每个 Route Handler 与 Server Action 均做服务端输入校验。Schema 与 TypeScript 类型推导共享 |
-| 测试 | **Playwright** + **Vitest** | 34 个 E2E（10 个 spec）+ 197 个单元（18 个文件）+ 149 个集成（15 个文件，真实 PostgreSQL）= 380 个测试 |
+| 测试 | **Playwright** + **Vitest** | 34 个 E2E（10 个 spec）+ 230 个单元（28 个文件）+ 264 个集成（27 个文件，真实 PostgreSQL）= 528 个测试 |
 | MCP | **@modelcontextprotocol/sdk**（1.32） | 在 `/api/mcp` 提供远程 MCP 服务，使用 SDK 的 web 标准 Streamable HTTP 传输，无状态，JSON 响应 |
 | CI | **GitHub Actions** | Postgres service container → migrate → seed → lint → typecheck → build → 单元测试（含覆盖率阈值）→ 集成测试（含覆盖率，独立 `_test` 数据库）→ Playwright E2E |
 | AI（可选） | **Vercel AI SDK 7** + **DeepSeek**（可 mock） | 由自由文本流式生成 1–8 个任务草稿供用户审阅，带只读的项目工具与服务端守卫，并支持本地 OpenAI 兼容模型。未配置 `DEEPSEEK_API_KEY`、`AI_PROVIDER=openai-compatible` 或 `AI_PROVIDER=mock` 时自动隐藏。按用户的 Postgres 配额 |
@@ -297,13 +297,13 @@ claude mcp add --transport http remote-task-board http://localhost:3000/api/mcp 
 
 ## 测试策略
 
-**380 个测试**：34 个 Playwright E2E 测试（10 个 spec）基于真实 PostgreSQL 运行（AI 流程使用内置 mock 模型，无需密钥和网络），另有 197 个 Vitest 单元测试（18 个文件）和 149 个 Vitest 集成测试（15 个文件），集成测试同样运行在真实 PostgreSQL 数据库上。CI 中 Playwright 以 2 个 worker 并行运行。
+**528 个测试**：34 个 Playwright E2E 测试（10 个 spec）基于真实 PostgreSQL 运行（AI 流程使用内置 mock 模型，无需密钥和网络），另有 230 个 Vitest 单元测试（28 个文件）和 264 个 Vitest 集成测试（27 个文件），集成测试同样运行在真实 PostgreSQL 数据库上。CI 中 Playwright 以 2 个 worker 并行运行。
 
 ```bash
 pnpm test:e2e        # Playwright E2E（34 个测试，10 个 spec）
-pnpm test:unit       # Vitest 单元测试（197 个测试，18 个文件）
+pnpm test:unit       # Vitest 单元测试（230 个测试，28 个文件）
 pnpm test:coverage   # Vitest + 覆盖率报告
-pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（149 个测试，15 个文件；需先执行 `docker compose up -d`）
+pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（264 个测试，27 个文件；需先执行 `docker compose up -d`）
 ```
 
 | Spec 文件 | 测试数 | 覆盖内容 |
@@ -321,7 +321,7 @@ pnpm test:integration # 基于真实 PostgreSQL 的 Vitest 集成测试（149 �
 
 ### 集成测试
 
-`integration-tests/`（149 个测试，15 个文件）直接调用 `services/` 层（AI 与 MCP 的路由测试则直接调用 Route Handler），访问真实 PostgreSQL。
+`integration-tests/`（264 个测试，27 个文件）直接调用 `services/` 层（AI 与 MCP 的路由测试则直接调用 Route Handler），访问真实 PostgreSQL。
 
 - **数据库守卫：** 测试使用专用数据库，其名称必须以 `_test` 结尾（优先取 `TEST_DATABASE_URL`，否则取 `DATABASE_URL` 并追加 `_test`）。测试套件会自动创建、迁移并清空该数据库。守卫会拒绝对名称不以 `_test` 结尾的数据库运行。
 - **`services/**` 覆盖率：** 语句 93.8%、分支 90.8%、函数 92.1%、行 95.7%。CI 强制执行覆盖率阈值。

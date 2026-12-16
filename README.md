@@ -179,7 +179,7 @@ graph TB
 | UI | **Tailwind CSS v4** + **shadcn/ui** + **@base-ui/react** | CSS variable design tokens. Full dark mode. `prefers-reduced-motion` respected |
 | Client State | None (no client cache library) | Server state is read on the server; filters live in the URL; `useOptimistic` for status/priority controls |
 | Validation | **Zod v4** | Server-side input validation on every Route Handler and Server Action. Shared schemas with type inference |
-| Tests | **Playwright** + **Vitest** | 34 E2E (10 spec files) + 197 unit (18 files) + 149 integration (15 files, real PostgreSQL) = 380 tests |
+| Tests | **Playwright** + **Vitest** | 34 E2E (10 spec files) + 230 unit (28 files) + 264 integration (27 files, real PostgreSQL) = 528 tests |
 | MCP | **@modelcontextprotocol/sdk** (1.32) | Remote MCP server at `/api/mcp` using the SDK's web-standard Streamable HTTP transport, stateless, JSON responses |
 | CI | **GitHub Actions** | Postgres service container → migrate → seed → lint → typecheck → build → unit tests with coverage thresholds → integration tests with coverage (dedicated `_test` database) → Playwright E2E |
 | AI (opt-in) | **Vercel AI SDK 7** + **DeepSeek** (mockable) | Streams 1–8 task drafts from free text for the user to review, with read-only project tools and server-side guards. Local OpenAI-compatible models supported. Hidden unless `DEEPSEEK_API_KEY` is set, `AI_PROVIDER=openai-compatible` or `AI_PROVIDER=mock`. Per-user Postgres quota |
@@ -297,13 +297,13 @@ The **AI Create** dialog turns free text into 1–8 task drafts, streamed as the
 
 ## Testing Strategy
 
-**380 tests**: 34 Playwright E2E tests (10 spec files) run against a real PostgreSQL instance (the AI flow uses the built-in mock model, so no key or network is needed), plus 197 Vitest unit tests (18 files) and 149 Vitest integration tests (15 files) that run against a real PostgreSQL database. In CI, Playwright runs in parallel with 2 workers.
+**528 tests**: 34 Playwright E2E tests (10 spec files) run against a real PostgreSQL instance (the AI flow uses the built-in mock model, so no key or network is needed), plus 230 Vitest unit tests (28 files) and 264 Vitest integration tests (27 files) that run against a real PostgreSQL database. In CI, Playwright runs in parallel with 2 workers.
 
 ```bash
 pnpm test:e2e        # Playwright E2E (34 tests, 10 specs)
-pnpm test:unit       # Vitest unit tests (197 tests, 18 files)
+pnpm test:unit       # Vitest unit tests (230 tests, 28 files)
 pnpm test:coverage   # Vitest with coverage report
-pnpm test:integration # Vitest integration tests against real PostgreSQL (149 tests, 15 files; needs `docker compose up -d`)
+pnpm test:integration # Vitest integration tests against real PostgreSQL (264 tests, 27 files; needs `docker compose up -d`)
 ```
 
 | Spec | Tests | Coverage |
@@ -321,7 +321,7 @@ pnpm test:integration # Vitest integration tests against real PostgreSQL (149 te
 
 ### Integration tests
 
-`integration-tests/` (149 tests, 15 files) calls the `services/` layer (and, for the AI and MCP route tests, the route handlers) directly against PostgreSQL.
+`integration-tests/` (264 tests, 27 files) calls the `services/` layer (and, for the AI and MCP route tests, the route handlers) directly against PostgreSQL.
 
 - **Database guard:** tests use a dedicated database whose name must end in `_test` (`TEST_DATABASE_URL`, otherwise `DATABASE_URL` with `_test` appended). The suite creates, migrates and truncates that database automatically. A guard refuses to run against any database whose name does not end in `_test`.
 - **Coverage of `services/**`:** 93.8% statements, 90.8% branches, 92.1% functions, 95.7% lines. Thresholds are enforced in CI.
