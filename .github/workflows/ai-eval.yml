@@ -10,21 +10,38 @@ on:
       - "services/ai.service.ts"
       - "schemas/ai.schema.ts"
       - "evals/**"
+      - "services/ai-usage.service.ts"
+      - "app/api/ai/**"
+      - "lib/env.ts"
+      - "services/task.service.ts"
+      - "package.json"
+      - "pnpm-lock.yaml"
 
 permissions:
   contents: read
 
+concurrency:
+  group: ai-eval-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   eval:
     runs-on: ubuntu-24.04
-    env:
-      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+    timeout-minutes: 30
 
     steps:
+      # Only reports whether the secret exists; the key itself is passed to the eval step alone.
       - name: Check for API key
         id: key
+        env:
+          HAS_KEY: ${{ secrets.DEEPSEEK_API_KEY != '' }}
         run: |
-          if [ -z "$DEEPSEEK_API_KEY" ]; then
+          if [ "$HAS_KEY" != "true" ]; then
+            # Fork PRs get no secrets, so skip there; a scheduled or manual run without a key is a failure.
+            if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+              echo "::error::DEEPSEEK_API_KEY is not set; the AI eval cannot run."
+              exit 1
+            fi
             echo "::notice::DEEPSEEK_API_KEY is not set; skipping AI eval."
             echo "present=false" >> "$GITHUB_OUTPUT"
           else
@@ -48,6 +65,8 @@ jobs:
 
       - run: pnpm eval
         if: steps.key.outputs.present == 'true'
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
 
       - uses: actions/upload-artifact@v4
         if: always() && steps.key.outputs.present == 'true'

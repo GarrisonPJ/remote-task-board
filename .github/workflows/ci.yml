@@ -8,9 +8,18 @@ on:
     branches:
       - master
 
+permissions:
+  contents: read
+
+# A newer push to the same PR supersedes the running check; pushes to master always finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   typecheck-build-test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     services:
       postgres:
@@ -76,3 +85,12 @@ jobs:
 
       - name: Run E2E tests
         run: pnpm test:e2e
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore

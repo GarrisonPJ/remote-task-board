@@ -10,7 +10,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   workers: process.env.CI ? 2 : undefined,
-  reporter: "html",
+  // In CI the "github" reporter annotates retried (flaky) tests.
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }], ["github"]] : "html",
   use: {
     baseURL: "http://localhost:3000",
     trace: "on-first-retry",
