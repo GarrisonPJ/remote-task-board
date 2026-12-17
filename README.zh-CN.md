@@ -282,7 +282,7 @@ claude mcp add --transport http remote-task-board http://localhost:3000/api/mcp 
 | `AI_STRUCTURED_OUTPUT` | `auto`（默认）、`json_schema`、`json_object`、`prompt`。提供工具时 `auto` 会把 schema 放进提示词，因为 llama.cpp 会拒绝 `response_format` 与工具同时使用 |
 
 - **配额：** 按用户计，`AI_REQUESTS_PER_HOUR`（默认 20）与 `AI_REQUESTS_PER_DAY`（默认 100）。每次被受理的请求都计数，包括失败的；超限时接口返回 `429` 并带 `Retry-After`。
-- **评测：** `pnpm eval` 用 67 个代码判分的用例（10 个类别，其中 12 个 `tools` 用例基于固定的夹具项目）对真实模型评测，需要已配置的模型提供方；通过率低于 `EVAL_MIN_PASS_RATE`（默认 0.85）时以退出码 1 结束。每个用例都会对模型原始输出和经守卫的产品输出分别判分，门槛使用产品结果。`ai-eval` GitHub 工作流（每周、手动、以及涉及 AI 路径的 PR）需要名为 `DEEPSEEK_API_KEY` 的仓库 Secret，缺失时会干净地跳过。评测框架本身在常规 CI 中以离线单元测试覆盖。
+- **评测：** `pnpm eval` 用 67 个代码判分的用例（10 个类别，其中 12 个 `tools` 用例基于固定的夹具项目）对真实模型评测，需要已配置的模型提供方；通过率低于 `EVAL_MIN_PASS_RATE`（默认 0.85）时以退出码 1 结束。每个用例都会对模型原始输出和经守卫的产品输出分别判分，门槛使用产品结果。`ai-eval` GitHub 工作流（手动触发，以及涉及 AI 路径的 PR）需要名为 `DEEPSEEK_API_KEY` 的仓库 Secret：缺失时 PR 运行会跳过，手动运行会失败。评测框架本身在常规 CI 中以离线单元测试覆盖。
 - **结果（2026-12-15 与 2026-12-16，单次运行）：**
 
 | 模型 | 用例 | 产品 | 原始 | Tools | p50 / p95 | 备注 |

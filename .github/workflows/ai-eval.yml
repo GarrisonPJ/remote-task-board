@@ -2,8 +2,6 @@ name: AI Eval
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 3 * * 1"
   pull_request:
     paths:
       - "lib/ai/**"
@@ -37,7 +35,7 @@ jobs:
           HAS_KEY: ${{ secrets.DEEPSEEK_API_KEY != '' }}
         run: |
           if [ "$HAS_KEY" != "true" ]; then
-            # Fork PRs get no secrets, so skip there; a scheduled or manual run without a key is a failure.
+            # Fork PRs get no secrets, so skip there; a manual run without a key is a failure.
             if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
               echo "::error::DEEPSEEK_API_KEY is not set; the AI eval cannot run."
               exit 1

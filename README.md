@@ -282,7 +282,7 @@ The **AI Create** dialog turns free text into 1–8 task drafts, streamed as the
 | `AI_STRUCTURED_OUTPUT` | `auto` (default), `json_schema`, `json_object`, `prompt`. `auto` puts the schema in the prompt when tools are offered, because llama.cpp rejects `response_format` combined with tools |
 
 - **Quota:** per user, `AI_REQUESTS_PER_HOUR` (default 20) and `AI_REQUESTS_PER_DAY` (default 100). Every admitted attempt counts, including failed ones; over the limit the API returns `429` with `Retry-After`.
-- **Evals:** `pnpm eval` runs 67 code-graded cases (10 categories, including 12 `tools` cases on a fixture project) against the live model and needs a configured provider; it exits 1 below `EVAL_MIN_PASS_RATE` (default 0.85). Each case is graded on the raw model output and on the guarded product output; the gate uses the product result. The `ai-eval` GitHub workflow (weekly, manual, and on AI-path PRs) needs a `DEEPSEEK_API_KEY` repository secret and skips cleanly without it. The harness itself is unit-tested offline in normal CI.
+- **Evals:** `pnpm eval` runs 67 code-graded cases (10 categories, including 12 `tools` cases on a fixture project) against the live model and needs a configured provider; it exits 1 below `EVAL_MIN_PASS_RATE` (default 0.85). Each case is graded on the raw model output and on the guarded product output; the gate uses the product result. The `ai-eval` GitHub workflow (manual, and on AI-path PRs) needs a `DEEPSEEK_API_KEY` repository secret: PR runs skip without it, manual runs fail. The harness itself is unit-tested offline in normal CI.
 - **Results (2026-12-15 and 2026-12-16, single runs):**
 
 | Model | Cases | Product | Raw | Tools | p50 / p95 | Notes |
